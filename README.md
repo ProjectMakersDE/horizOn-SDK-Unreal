@@ -245,7 +245,10 @@ The reward of the previous period needs the player session. `GetReward` returns
 `Rank` and `Values`. `ClaimReward` sends only the user id; the server decides rank and
 amounts. A repeat claim succeeds with `bAlreadyClaimed = true` and credits nothing, so
 sending it again after an unclear result is safe. The returned `PlayerValues` are adopted by
-`Horizon->PlayerValues`. Unclaimed rewards expire when the following period ends.
+`Horizon->PlayerValues`. A successful claim always means the reward is credited;
+`bPlayerValuesApplied` is false when the local player values changed while the claim was in
+flight and were left alone, so reload them. Unclaimed rewards expire when the following period
+ends.
 
 ```cpp
 Horizon->Leaderboard->ClaimReward(TEXT("weekly"),
