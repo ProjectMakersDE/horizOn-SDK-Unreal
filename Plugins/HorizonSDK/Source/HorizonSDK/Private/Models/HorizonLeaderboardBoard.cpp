@@ -27,5 +27,11 @@ FHorizonLeaderboardBoard FHorizonLeaderboardBoard::FromJson(const TSharedPtr<FJs
 		Board.ScoreCount = static_cast<int64>(ScoreCount);
 	}
 
+	const TSharedPtr<FJsonObject>* PeriodObject = nullptr;
+	if (JsonObject->TryGetObjectField(TEXT("period"), PeriodObject) && PeriodObject)
+	{
+		Board.Period = FHorizonLeaderboardBoardPeriod::FromJson(*PeriodObject);
+	}
+
 	return Board;
 }

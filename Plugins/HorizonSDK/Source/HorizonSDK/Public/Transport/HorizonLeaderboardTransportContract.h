@@ -107,6 +107,140 @@ namespace HorizonTransportContract
 		return Plan;
 	}
 
+	// ============================================================
+	// TASK-1168: scoring periods and rank rewards
+	// ============================================================
+
+	/** Server codes of periods and rewards the SDK surfaces. */
+	constexpr const char* LeaderboardCodeNoPreviousPeriod = "NO_PREVIOUS_PERIOD"; // 404 on period=previous
+	constexpr const char* LeaderboardCodeNoReward = "NO_REWARD";                  // 404 claim: nothing to claim
+	constexpr const char* LeaderboardCodeRewardNotFinal = "REWARD_NOT_FINAL";     // 409 claim: standings not final yet
+	constexpr const char* LeaderboardCodeRewardConflict = "REWARD_CONFLICT";      // 409 claim: parallel claim, retry is fine
+	constexpr const char* LeaderboardCodePeriodClosed = "PERIOD_CLOSED";          // 409 validated submit: standings final
+
+	/** Local codes (no request is sent). */
+	constexpr const char* LeaderboardCodeSessionRequired = "SESSION_REQUIRED";
+	constexpr const char* LeaderboardCodeBoardKeyRequired = "BOARD_KEY_REQUIRED";
+
+	struct FLeaderboardRequestPlan
+	{
+		bool bShouldSend = false;
+		bool bUseSessionToken = true;
+		std::string Verb = "GET";
+		std::string Endpoint;
+		std::string BodyJson;
+		std::string ErrorCode;
+	};
+
+	inline FLeaderboardRequestPlan LeaderboardFailedPlan(const char* ErrorCode)
+	{
+		FLeaderboardRequestPlan Plan;
+		Plan.ErrorCode = ErrorCode;
+		return Plan;
+	}
+
+	/**
+	 * GET top, rank or around. Action is "top", "rank" or "around"; ExtraQuery is the
+	 * already formatted "limit=10" / "range=5" or empty. With a board key the V2 path
+	 * /leaderboards/{key}/{action} is used; only that path knows periods, so the previous
+	 * period without a board key fails locally with BOARD_KEY_REQUIRED. The current period
+	 * sends no `period` parameter (the server default).
+	 */
+	inline FLeaderboardRequestPlan BuildLeaderboardReadPlan(
+		const std::string& UserId,
+		const std::string& BoardKey,
+		const std::string& Action,
+		const std::string& ExtraQuery,
+		bool bPreviousPeriod)
+	{
+		if (UserId.empty())
+		{
+			return LeaderboardFailedPlan(LeaderboardCodeSessionRequired);
+		}
+		const std::string NormalizedBoardKey = Trim(BoardKey);
+		if (NormalizedBoardKey.empty() && bPreviousPeriod)
+		{
+			return LeaderboardFailedPlan(LeaderboardCodeBoardKeyRequired);
+		}
+
+		FLeaderboardRequestPlan Plan;
+		Plan.bShouldSend = true;
+		Plan.Endpoint = (NormalizedBoardKey.empty()
+			? "/api/v1/app/leaderboard/" + Action
+			: "/api/v1/app/leaderboards/" + EncodePathSegment(NormalizedBoardKey) + "/" + Action)
+			+ "?userId=" + EncodePathSegment(UserId);
+		if (!ExtraQuery.empty())
+		{
+			Plan.Endpoint += "&" + ExtraQuery;
+		}
+		if (bPreviousPeriod)
+		{
+			Plan.Endpoint += "&period=previous";
+		}
+		return Plan;
+	}
+
+	/**
+	 * GET /leaderboards/{key}/reward?userId= with the player session: the reward of the
+	 * previous period. SESSION_REQUIRED without user or session, BOARD_KEY_REQUIRED without key.
+	 */
+	inline FLeaderboardRequestPlan BuildLeaderboardRewardStatusPlan(
+		const std::string& UserId,
+		const std::string& SessionToken,
+		const std::string& BoardKey)
+	{
+		if (UserId.empty() || SessionToken.empty())
+		{
+			return LeaderboardFailedPlan(LeaderboardCodeSessionRequired);
+		}
+		const std::string NormalizedBoardKey = Trim(BoardKey);
+		if (NormalizedBoardKey.empty())
+		{
+			return LeaderboardFailedPlan(LeaderboardCodeBoardKeyRequired);
+		}
+		FLeaderboardRequestPlan Plan;
+		Plan.bShouldSend = true;
+		Plan.Endpoint = "/api/v1/app/leaderboards/" + EncodePathSegment(NormalizedBoardKey)
+			+ "/reward?userId=" + EncodePathSegment(UserId);
+		return Plan;
+	}
+
+	/**
+	 * POST /leaderboards/{key}/reward/claim with body {"userId":...} and the player session.
+	 * The client never sends rank or amounts: the server decides both. A repeat claim is
+	 * answered 200 with alreadyClaimed = true and credits nothing, so a resend is safe.
+	 */
+	inline FLeaderboardRequestPlan BuildLeaderboardRewardClaimPlan(
+		const std::string& UserId,
+		const std::string& SessionToken,
+		const std::string& BoardKey)
+	{
+		FLeaderboardRequestPlan Plan = BuildLeaderboardRewardStatusPlan(UserId, SessionToken, BoardKey);
+		if (!Plan.bShouldSend)
+		{
+			return Plan;
+		}
+		Plan.Verb = "POST";
+		Plan.Endpoint = "/api/v1/app/leaderboards/" + EncodePathSegment(Trim(BoardKey)) + "/reward/claim";
+		Plan.BodyJson = "{\"userId\":\"" + EscapeJson(UserId) + "\"}";
+		return Plan;
+	}
+
+	/**
+	 * True when sending the same claim again may succeed, by the SDK error code of a failed
+	 * claim: REWARD_CONFLICT (409, a parallel claim), RATE_LIMITED (429 still answered after the
+	 * SDK's own Retry-After retries), CONNECTION_FAILED and SERVER_ERROR. A resend is safe
+	 * because a repeat claim credits nothing. Never NO_REWARD or REWARD_NOT_FINAL, which only
+	 * change with time, nor local codes.
+	 */
+	inline bool IsRewardClaimRetryable(const std::string& ErrorCode)
+	{
+		return ErrorCode == LeaderboardCodeRewardConflict
+			|| ErrorCode == "RATE_LIMITED"
+			|| ErrorCode == "CONNECTION_FAILED"
+			|| ErrorCode == "SERVER_ERROR";
+	}
+
 	inline std::vector<std::pair<std::string, std::string>> BuildHeaders(
 		const std::string& ProjectKey,
 		const std::string& SessionToken,
