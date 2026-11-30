@@ -27,7 +27,9 @@ DECLARE_DELEGATE_FourParams(FOnValidatedRunStarted, bool /*bSuccess*/, const FHo
  * On failure ErrorCode is the server `code` (rule rejections such as "DURATION_TOO_SHORT",
  * ticket codes such as "TICKET_EXPIRED", "SCORE_LIMIT_REACHED", "PLAYER_BANNED", ...), a local code
  * ("SESSION_REQUIRED", "NO_ACTIVE_RUN", "INVALID_INPUT_LOG_HASH"), "NOT_SUPPORTED", or the
- * HTTP mapping. Both strings are empty on success.
+ * HTTP mapping. "PERIOD_CLOSED" (409, TASK-1168): the scoring period the run belongs to has
+ * final standings; nothing was written and sending again cannot succeed, drop the run with
+ * DiscardRun. Both strings are empty on success.
  */
 DECLARE_DELEGATE_FourParams(FOnValidatedSubmitComplete, bool /*bSuccess*/, const FHorizonValidatedSubmitResult& /*Result*/, const FString& /*ErrorCode*/, const FString& /*ErrorMessage*/);
 
@@ -80,8 +82,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnHorizonPlayerStateChanged, const 
  * clears it. Checks the server runs before it touches the ticket keep the run, so the game
  * may retry with the same ticket: 404 LEADERBOARD_NOT_FOUND, 422 LEADERBOARD_MISMATCH,
  * 400 SCORE_REQUIRED, 400 PLAYER_NAME_REQUIRED, 403 PLAYER_BANNED (a player banned from the
- * board; the ticket stays usable after an unban, DiscardRun drops it), and also network errors,
- * 401, 429 and 5xx. The run is also cleared on sign-out and when another player signs in.
+ * board; the ticket stays usable after an unban, DiscardRun drops it), 409 PERIOD_CLOSED (the
+ * standings of the run's period are final, the run can never be accepted: DiscardRun), and also
+ * network errors, 401, 429 and 5xx. The run is also cleared on sign-out and when another player signs in.
  *
  * Server-owned state (Part 2): the rules of the API key can define values (currency, loot)
  * that only the server writes. A run earns or spends them through `Earned` of the submit;

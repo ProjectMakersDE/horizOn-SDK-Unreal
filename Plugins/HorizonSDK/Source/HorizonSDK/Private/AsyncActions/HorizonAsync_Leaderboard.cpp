@@ -57,13 +57,14 @@ void UHorizonAsync_LeaderboardSubmit::HandleResult(bool bSuccess, const FString&
 // ============================================================
 
 UHorizonAsync_LeaderboardGetTop* UHorizonAsync_LeaderboardGetTop::GetTopScores(
-	const UObject* WorldContextObject, int32 Limit, bool bUseCache, const FString& BoardKey)
+	const UObject* WorldContextObject, int32 Limit, bool bUseCache, const FString& BoardKey, EHorizonLeaderboardPeriod Period)
 {
 	UHorizonAsync_LeaderboardGetTop* Action = NewObject<UHorizonAsync_LeaderboardGetTop>();
 	Action->WorldContext = WorldContextObject;
 	Action->LimitValue = Limit;
 	Action->bCache = bUseCache;
 	Action->BoardKeyStr = BoardKey;
+	Action->PeriodValue = Period;
 	Action->RegisterWithGameInstance(WorldContextObject);
 	return Action;
 }
@@ -78,14 +79,13 @@ void UHorizonAsync_LeaderboardGetTop::Activate()
 		return;
 	}
 
-	Subsystem->Leaderboard->GetTop(
-		LimitValue, bCache,
-		FOnLeaderboardEntriesComplete::CreateUObject(this, &UHorizonAsync_LeaderboardGetTop::HandleResult),
-		BoardKeyStr
+	Subsystem->Leaderboard->GetTopForPeriod(
+		BoardKeyStr, PeriodValue, LimitValue, bCache,
+		FOnLeaderboardPeriodEntriesComplete::CreateUObject(this, &UHorizonAsync_LeaderboardGetTop::HandleResult)
 	);
 }
 
-void UHorizonAsync_LeaderboardGetTop::HandleResult(bool bSuccess, const TArray<FHorizonLeaderboardEntry>& Entries)
+void UHorizonAsync_LeaderboardGetTop::HandleResult(bool bSuccess, const TArray<FHorizonLeaderboardEntry>& Entries, const FHorizonLeaderboardPeriodWindow& /*Period*/, const FString& ErrorCode)
 {
 	if (bSuccess)
 	{
@@ -93,7 +93,7 @@ void UHorizonAsync_LeaderboardGetTop::HandleResult(bool bSuccess, const TArray<F
 	}
 	else
 	{
-		OnFailure.Broadcast(TEXT("Failed to retrieve top scores."));
+		OnFailure.Broadcast(FString::Printf(TEXT("Failed to retrieve top scores (%s)."), *ErrorCode));
 	}
 	SetReadyToDestroy();
 }
@@ -103,12 +103,13 @@ void UHorizonAsync_LeaderboardGetTop::HandleResult(bool bSuccess, const TArray<F
 // ============================================================
 
 UHorizonAsync_LeaderboardGetRank* UHorizonAsync_LeaderboardGetRank::GetRank(
-	const UObject* WorldContextObject, bool bUseCache, const FString& BoardKey)
+	const UObject* WorldContextObject, bool bUseCache, const FString& BoardKey, EHorizonLeaderboardPeriod Period)
 {
 	UHorizonAsync_LeaderboardGetRank* Action = NewObject<UHorizonAsync_LeaderboardGetRank>();
 	Action->WorldContext = WorldContextObject;
 	Action->bCache = bUseCache;
 	Action->BoardKeyStr = BoardKey;
+	Action->PeriodValue = Period;
 	Action->RegisterWithGameInstance(WorldContextObject);
 	return Action;
 }
@@ -123,14 +124,13 @@ void UHorizonAsync_LeaderboardGetRank::Activate()
 		return;
 	}
 
-	Subsystem->Leaderboard->GetRank(
-		bCache,
-		FOnLeaderboardRankComplete::CreateUObject(this, &UHorizonAsync_LeaderboardGetRank::HandleResult),
-		BoardKeyStr
+	Subsystem->Leaderboard->GetRankForPeriod(
+		BoardKeyStr, PeriodValue, bCache,
+		FOnLeaderboardPeriodRankComplete::CreateUObject(this, &UHorizonAsync_LeaderboardGetRank::HandleResult)
 	);
 }
 
-void UHorizonAsync_LeaderboardGetRank::HandleResult(bool bSuccess, const FHorizonLeaderboardEntry& Entry)
+void UHorizonAsync_LeaderboardGetRank::HandleResult(bool bSuccess, const FHorizonLeaderboardEntry& Entry, const FHorizonLeaderboardPeriodWindow& /*Period*/, const FString& ErrorCode)
 {
 	if (bSuccess)
 	{
@@ -138,7 +138,7 @@ void UHorizonAsync_LeaderboardGetRank::HandleResult(bool bSuccess, const FHorizo
 	}
 	else
 	{
-		OnFailure.Broadcast(TEXT("Failed to retrieve rank."));
+		OnFailure.Broadcast(FString::Printf(TEXT("Failed to retrieve rank (%s)."), *ErrorCode));
 	}
 	SetReadyToDestroy();
 }
@@ -148,13 +148,14 @@ void UHorizonAsync_LeaderboardGetRank::HandleResult(bool bSuccess, const FHorizo
 // ============================================================
 
 UHorizonAsync_LeaderboardGetAround* UHorizonAsync_LeaderboardGetAround::GetAroundScores(
-	const UObject* WorldContextObject, int32 Range, bool bUseCache, const FString& BoardKey)
+	const UObject* WorldContextObject, int32 Range, bool bUseCache, const FString& BoardKey, EHorizonLeaderboardPeriod Period)
 {
 	UHorizonAsync_LeaderboardGetAround* Action = NewObject<UHorizonAsync_LeaderboardGetAround>();
 	Action->WorldContext = WorldContextObject;
 	Action->RangeValue = Range;
 	Action->bCache = bUseCache;
 	Action->BoardKeyStr = BoardKey;
+	Action->PeriodValue = Period;
 	Action->RegisterWithGameInstance(WorldContextObject);
 	return Action;
 }
@@ -169,14 +170,13 @@ void UHorizonAsync_LeaderboardGetAround::Activate()
 		return;
 	}
 
-	Subsystem->Leaderboard->GetAround(
-		RangeValue, bCache,
-		FOnLeaderboardEntriesComplete::CreateUObject(this, &UHorizonAsync_LeaderboardGetAround::HandleResult),
-		BoardKeyStr
+	Subsystem->Leaderboard->GetAroundForPeriod(
+		BoardKeyStr, PeriodValue, RangeValue, bCache,
+		FOnLeaderboardPeriodEntriesComplete::CreateUObject(this, &UHorizonAsync_LeaderboardGetAround::HandleResult)
 	);
 }
 
-void UHorizonAsync_LeaderboardGetAround::HandleResult(bool bSuccess, const TArray<FHorizonLeaderboardEntry>& Entries)
+void UHorizonAsync_LeaderboardGetAround::HandleResult(bool bSuccess, const TArray<FHorizonLeaderboardEntry>& Entries, const FHorizonLeaderboardPeriodWindow& /*Period*/, const FString& ErrorCode)
 {
 	if (bSuccess)
 	{
@@ -184,7 +184,7 @@ void UHorizonAsync_LeaderboardGetAround::HandleResult(bool bSuccess, const TArra
 	}
 	else
 	{
-		OnFailure.Broadcast(TEXT("Failed to retrieve surrounding scores."));
+		OnFailure.Broadcast(FString::Printf(TEXT("Failed to retrieve surrounding scores (%s)."), *ErrorCode));
 	}
 	SetReadyToDestroy();
 }
@@ -225,6 +225,86 @@ void UHorizonAsync_LeaderboardListBoards::HandleResult(bool bSuccess, const TArr
 	else
 	{
 		OnFailure.Broadcast(TEXT("Failed to list leaderboard boards."));
+	}
+	SetReadyToDestroy();
+}
+
+// ============================================================
+// GetReward (TASK-1168)
+// ============================================================
+
+UHorizonAsync_LeaderboardGetReward* UHorizonAsync_LeaderboardGetReward::GetReward(const UObject* WorldContextObject, const FString& BoardKey)
+{
+	UHorizonAsync_LeaderboardGetReward* Action = NewObject<UHorizonAsync_LeaderboardGetReward>();
+	Action->WorldContext = WorldContextObject;
+	Action->BoardKeyStr = BoardKey;
+	Action->RegisterWithGameInstance(WorldContextObject);
+	return Action;
+}
+
+void UHorizonAsync_LeaderboardGetReward::Activate()
+{
+	UHorizonSubsystem* Subsystem = UHorizonBlueprintLibrary::GetHorizonSubsystem(WorldContext.Get());
+	if (!Subsystem || !Subsystem->Leaderboard)
+	{
+		OnFailure.Broadcast(TEXT("UNKNOWN"), TEXT("horizOn Subsystem or Leaderboard manager not found."));
+		SetReadyToDestroy();
+		return;
+	}
+
+	Subsystem->Leaderboard->GetReward(BoardKeyStr,
+		FOnLeaderboardRewardComplete::CreateUObject(this, &UHorizonAsync_LeaderboardGetReward::HandleResult));
+}
+
+void UHorizonAsync_LeaderboardGetReward::HandleResult(bool bSuccess, const FHorizonLeaderboardRewardStatus& Reward, const FString& ErrorCode, const FString& ErrorMessage)
+{
+	if (bSuccess)
+	{
+		OnSuccess.Broadcast(Reward);
+	}
+	else
+	{
+		OnFailure.Broadcast(ErrorCode, ErrorMessage);
+	}
+	SetReadyToDestroy();
+}
+
+// ============================================================
+// ClaimReward (TASK-1168)
+// ============================================================
+
+UHorizonAsync_LeaderboardClaimReward* UHorizonAsync_LeaderboardClaimReward::ClaimReward(const UObject* WorldContextObject, const FString& BoardKey)
+{
+	UHorizonAsync_LeaderboardClaimReward* Action = NewObject<UHorizonAsync_LeaderboardClaimReward>();
+	Action->WorldContext = WorldContextObject;
+	Action->BoardKeyStr = BoardKey;
+	Action->RegisterWithGameInstance(WorldContextObject);
+	return Action;
+}
+
+void UHorizonAsync_LeaderboardClaimReward::Activate()
+{
+	UHorizonSubsystem* Subsystem = UHorizonBlueprintLibrary::GetHorizonSubsystem(WorldContext.Get());
+	if (!Subsystem || !Subsystem->Leaderboard)
+	{
+		OnFailure.Broadcast(TEXT("UNKNOWN"), TEXT("horizOn Subsystem or Leaderboard manager not found."));
+		SetReadyToDestroy();
+		return;
+	}
+
+	Subsystem->Leaderboard->ClaimReward(BoardKeyStr,
+		FOnLeaderboardRewardClaimComplete::CreateUObject(this, &UHorizonAsync_LeaderboardClaimReward::HandleResult));
+}
+
+void UHorizonAsync_LeaderboardClaimReward::HandleResult(bool bSuccess, const FHorizonLeaderboardRewardClaim& Claim, const FString& ErrorCode, const FString& ErrorMessage)
+{
+	if (bSuccess)
+	{
+		OnSuccess.Broadcast(Claim);
+	}
+	else
+	{
+		OnFailure.Broadcast(ErrorCode, ErrorMessage);
 	}
 	SetReadyToDestroy();
 }
