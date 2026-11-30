@@ -24,4 +24,12 @@ struct HORIZONSDK_API FHorizonLeaderboardRewardClaim
 	/** The player's server balances after the claim (also adopted by the PlayerValues manager). */
 	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Leaderboard")
 	FHorizonPlayerValuesState PlayerValues;
+
+	/**
+	 * True when the PlayerValues manager adopted PlayerValues. False when the local player values
+	 * changed while the claim was in flight (other player, newer state): the reward is still
+	 * credited, reload the player values. Set by the SDK, not sent by the server.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Leaderboard")
+	bool bPlayerValuesApplied = false;
 };

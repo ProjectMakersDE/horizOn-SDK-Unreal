@@ -406,10 +406,12 @@ void UHorizonLeaderboardManager::ClaimReward(const FString& BoardKey, FOnLeaderb
 				}
 
 				// Adopt the authoritative balances like an Inbox claim. A refused snapshot (other
-				// player signed in meanwhile, older revision) leaves the cache; the claim stands.
-				if (Self->PlayerValues && !Self->PlayerValues->AcceptServerState(UserId, Claim.PlayerValues))
+				// player signed in meanwhile, older revision) leaves the cache; the claim stands and
+				// bPlayerValuesApplied tells the game to reload its player values.
+				Claim.bPlayerValuesApplied = Self->PlayerValues && Self->PlayerValues->AcceptServerState(UserId, Claim.PlayerValues);
+				if (!Claim.bPlayerValuesApplied)
 				{
-					UE_LOG(LogHorizonSDK, Verbose, TEXT("Leaderboard::ClaimReward -- Player values snapshot not adopted."));
+					UE_LOG(LogHorizonSDK, Warning, TEXT("Leaderboard::ClaimReward -- Reward claimed, but the local player values were not updated (reload them)."));
 				}
 
 				Self->LastErrorCode.Empty();
