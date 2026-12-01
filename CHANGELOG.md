@@ -1,3 +1,15 @@
+# [1.15.0](https://github.com/ProjectMakersDE/horizOn-SDK-Unreal/compare/v1.14.0...v1.15.0) (2026-12-01)
+
+
+### Bug Fixes
+
+* **leaderboard:** reward claim succeeds with playerValuesApplied when the local snapshot is stale (TASK-1168) ([d53c171](https://github.com/ProjectMakersDE/horizOn-SDK-Unreal/commit/d53c1716e723d4ac86304b07fcb4c4349a6b283e))
+
+
+### Features
+
+* **leaderboard:** scoring periods and rank rewards (TASK-1168) ([76cfdbe](https://github.com/ProjectMakersDE/horizOn-SDK-Unreal/commit/76cfdbe6bad207fff0a34b258af14d569df48562))
+
 # [1.14.0](https://github.com/ProjectMakersDE/horizOn-SDK-Unreal/compare/v1.13.1...v1.14.0) (2026-11-24)
 
 
