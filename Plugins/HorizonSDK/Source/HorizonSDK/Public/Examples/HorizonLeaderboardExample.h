@@ -19,6 +19,10 @@
  *   [LeaderboardExample] Connected. Signing in...
  *   [LeaderboardExample] Score submitted. Fetching top 5...
  *   [LeaderboardExample] #1 <name> <score> ...
+ *
+ * Scoring periods and rank rewards (TASK-1168): set PeriodBoardKey to the key of a board
+ * with a weekly or monthly schedule. The example then reads the top 3 of the previous
+ * period and claims the player's reward of that period when it is AVAILABLE.
  */
 UCLASS()
 class HORIZONSDK_API AHorizonLeaderboardExample : public AActor
@@ -27,6 +31,10 @@ class HORIZONSDK_API AHorizonLeaderboardExample : public AActor
 
 public:
 	AHorizonLeaderboardExample();
+
+	/** Key of a board with a scoring period; empty skips the period and reward part. */
+	UPROPERTY(EditAnywhere, Category = "horizOn|Example")
+	FString PeriodBoardKey;
 
 protected:
 	virtual void BeginPlay() override;
@@ -39,4 +47,7 @@ private:
 	/** Bound to UHorizonSubsystem::OnConnectionFailed. */
 	UFUNCTION()
 	void HandleConnectionFailed(const FString& ErrorMessage);
+
+	/** Previous period top 3, then the reward of that period (claimed when AVAILABLE). */
+	static void RunPeriodFlow(class UHorizonLeaderboardManager* Leaderboard, const FString& BoardKey);
 };

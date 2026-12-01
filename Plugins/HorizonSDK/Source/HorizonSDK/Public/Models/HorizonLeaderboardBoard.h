@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Models/HorizonLeaderboardPeriod.h"
 #include "HorizonLeaderboardBoard.generated.h"
 
 class FJsonObject;
@@ -40,6 +41,13 @@ struct HORIZONSDK_API FHorizonLeaderboardBoard
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Leaderboard")
 	bool bValidatedOnly = false;
+
+	/**
+	 * Scoring period schedule and reward tiers (TASK-1168). Period.bPresent is false for
+	 * boards that never had a schedule.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Leaderboard")
+	FHorizonLeaderboardBoardPeriod Period;
 
 	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Leaderboard")
 	FString CreatedAt;

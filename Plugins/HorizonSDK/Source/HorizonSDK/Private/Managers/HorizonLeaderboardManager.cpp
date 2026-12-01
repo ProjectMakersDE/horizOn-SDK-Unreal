@@ -2,6 +2,7 @@
 
 #include "Managers/HorizonLeaderboardManager.h"
 #include "HorizonSDKModule.h"
+#include "Managers/HorizonPlayerValuesManager.h"
 #include "Transport/HorizonLeaderboardTransportContract.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -15,18 +16,7 @@ namespace
 		return BoardKey.TrimStartAndEnd();
 	}
 
-	FString BuildLeaderboardEndpoint(const FString& BoardKey, const TCHAR* Action)
-	{
-		const FString NormalizedBoardKey = NormalizeBoardKey(BoardKey);
-		if (NormalizedBoardKey.IsEmpty())
-		{
-			return FString::Printf(TEXT("api/v1/app/leaderboard/%s"), Action);
-		}
-
-		return FString::Printf(TEXT("api/v1/app/leaderboards/%s/%s"), *NormalizedBoardKey, Action);
-	}
-
-	FString BuildLeaderboardCacheKey(const FString& BoardKey, const TCHAR* Action, int32 Value)
+	FString BuildLeaderboardCacheKey(const FString& BoardKey, const TCHAR* Action, int32 Value, bool bPreviousPeriod)
 	{
 		FString NormalizedBoardKey = NormalizeBoardKey(BoardKey);
 		if (NormalizedBoardKey.IsEmpty())
@@ -34,7 +24,8 @@ namespace
 			NormalizedBoardKey = TEXT("default");
 		}
 
-		return FString::Printf(TEXT("%s:%s:%d"), *NormalizedBoardKey, Action, Value);
+		return FString::Printf(TEXT("%s:%s:%d%s"), *NormalizedBoardKey, Action, Value,
+			bPreviousPeriod ? TEXT(":previous") : TEXT(""));
 	}
 }
 
@@ -47,6 +38,11 @@ void UHorizonLeaderboardManager::Initialize(UHorizonHttpClient* InHttpClient, UH
 	HttpClient = InHttpClient;
 	AuthManager = InAuthManager;
 	UE_LOG(LogHorizonSDK, Log, TEXT("HorizonLeaderboardManager initialized."));
+}
+
+void UHorizonLeaderboardManager::SetPlayerValuesManager(UHorizonPlayerValuesManager* InPlayerValuesManager)
+{
+	PlayerValues = InPlayerValuesManager;
 }
 
 // ============================================================
@@ -122,42 +118,90 @@ void UHorizonLeaderboardManager::SubmitScore(int64 Score, FOnRequestComplete OnC
 }
 
 // ============================================================
-// Get Top
+// Get Top / Rank / Around (TASK-1168: optional scoring period)
 // ============================================================
 
-void UHorizonLeaderboardManager::GetTop(int32 Limit, bool bUseCache, FOnLeaderboardEntriesComplete OnComplete, const FString& BoardKey)
+void UHorizonLeaderboardManager::GetTop(int32 Limit, bool bUseCache, FOnLeaderboardEntriesComplete OnComplete, const FString& BoardKey, EHorizonLeaderboardPeriod Period)
 {
-	if (!AuthManager || !AuthManager->IsSignedIn())
+	GetTopForPeriod(BoardKey, Period, Limit, bUseCache, FOnLeaderboardPeriodEntriesComplete::CreateLambda(
+		[OnComplete](bool bSuccess, const TArray<FHorizonLeaderboardEntry>& Entries, const FHorizonLeaderboardPeriodWindow&, const FString&)
+		{
+			OnComplete.ExecuteIfBound(bSuccess, Entries);
+		}));
+}
+
+void UHorizonLeaderboardManager::GetAround(int32 Range, bool bUseCache, FOnLeaderboardEntriesComplete OnComplete, const FString& BoardKey, EHorizonLeaderboardPeriod Period)
+{
+	GetAroundForPeriod(BoardKey, Period, Range, bUseCache, FOnLeaderboardPeriodEntriesComplete::CreateLambda(
+		[OnComplete](bool bSuccess, const TArray<FHorizonLeaderboardEntry>& Entries, const FHorizonLeaderboardPeriodWindow&, const FString&)
+		{
+			OnComplete.ExecuteIfBound(bSuccess, Entries);
+		}));
+}
+
+void UHorizonLeaderboardManager::GetRank(bool bUseCache, FOnLeaderboardRankComplete OnComplete, const FString& BoardKey, EHorizonLeaderboardPeriod Period)
+{
+	GetRankForPeriod(BoardKey, Period, bUseCache, FOnLeaderboardPeriodRankComplete::CreateLambda(
+		[OnComplete](bool bSuccess, const FHorizonLeaderboardEntry& Entry, const FHorizonLeaderboardPeriodWindow&, const FString&)
+		{
+			OnComplete.ExecuteIfBound(bSuccess, Entry);
+		}));
+}
+
+void UHorizonLeaderboardManager::GetTopForPeriod(const FString& BoardKey, EHorizonLeaderboardPeriod Period, int32 Limit, bool bUseCache, FOnLeaderboardPeriodEntriesComplete OnComplete)
+{
+	GetEntriesForPeriod(BoardKey, Period, TEXT("top"), TEXT("limit"), Limit, bUseCache, OnComplete);
+}
+
+void UHorizonLeaderboardManager::GetAroundForPeriod(const FString& BoardKey, EHorizonLeaderboardPeriod Period, int32 Range, bool bUseCache, FOnLeaderboardPeriodEntriesComplete OnComplete)
+{
+	GetEntriesForPeriod(BoardKey, Period, TEXT("around"), TEXT("range"), Range, bUseCache, OnComplete);
+}
+
+void UHorizonLeaderboardManager::GetEntriesForPeriod(const FString& BoardKey, EHorizonLeaderboardPeriod Period, const TCHAR* Action,
+	const TCHAR* ParamName, int32 ParamValue, bool bUseCache, FOnLeaderboardPeriodEntriesComplete OnComplete)
+{
+	if (!AuthManager || !HttpClient || !AuthManager->IsSignedIn())
 	{
-		UE_LOG(LogHorizonSDK, Warning, TEXT("Leaderboard::GetTop -- User is not signed in."));
-		OnComplete.ExecuteIfBound(false, TArray<FHorizonLeaderboardEntry>());
+		UE_LOG(LogHorizonSDK, Warning, TEXT("Leaderboard::%s -- User is not signed in."), Action);
+		LastErrorCode = TEXT("SESSION_REQUIRED");
+		OnComplete.ExecuteIfBound(false, TArray<FHorizonLeaderboardEntry>(), FHorizonLeaderboardPeriodWindow(), LastErrorCode);
 		return;
 	}
 
-	const FString CacheKey = BuildLeaderboardCacheKey(BoardKey, TEXT("top"), Limit);
+	const bool bPrevious = Period == EHorizonLeaderboardPeriod::Previous;
+	const FString CacheKey = BuildLeaderboardCacheKey(BoardKey, Action, ParamValue, bPrevious);
 
 	if (bUseCache)
 	{
 		const TArray<FHorizonLeaderboardEntry>* Cached = EntriesCache.Find(CacheKey);
 		if (Cached)
 		{
-			UE_LOG(LogHorizonSDK, Verbose, TEXT("Leaderboard::GetTop -- Returning cached data for key '%s'."), *CacheKey);
-			OnComplete.ExecuteIfBound(true, *Cached);
+			UE_LOG(LogHorizonSDK, Verbose, TEXT("Leaderboard::%s -- Returning cached data for key '%s'."), Action, *CacheKey);
+			const FHorizonLeaderboardPeriodWindow* CachedPeriod = PeriodCache.Find(CacheKey);
+			OnComplete.ExecuteIfBound(true, *Cached, CachedPeriod ? *CachedPeriod : FHorizonLeaderboardPeriodWindow(), FString());
 			return;
 		}
 	}
 
 	const FString UserId = AuthManager->GetCurrentUser().UserId;
-	const FString BaseEndpoint = BuildLeaderboardEndpoint(BoardKey, TEXT("top"));
-	const FString Endpoint = FString::Printf(TEXT("%s?userId=%s&limit=%d"), *BaseEndpoint, *UserId, Limit);
+	const FString ExtraQuery = FString::Printf(TEXT("%s=%d"), ParamName, ParamValue);
+	const HorizonTransportContract::FLeaderboardRequestPlan Plan = HorizonTransportContract::BuildLeaderboardReadPlan(
+		TCHAR_TO_UTF8(*UserId), TCHAR_TO_UTF8(*BoardKey), TCHAR_TO_UTF8(Action), TCHAR_TO_UTF8(*ExtraQuery), bPrevious);
+	if (!Plan.bShouldSend)
+	{
+		LastErrorCode = UTF8_TO_TCHAR(Plan.ErrorCode.c_str());
+		UE_LOG(LogHorizonSDK, Warning, TEXT("Leaderboard::%s -- %s"), Action, *LastErrorCode);
+		OnComplete.ExecuteIfBound(false, TArray<FHorizonLeaderboardEntry>(), FHorizonLeaderboardPeriodWindow(), LastErrorCode);
+		return;
+	}
 
 	TWeakObjectPtr<UHorizonLeaderboardManager> WeakSelf(this);
-	FOnLeaderboardEntriesComplete CapturedOnComplete = OnComplete;
-	FString CapturedCacheKey = CacheKey;
+	const FString ActionName(Action);
 
-	HttpClient->Get(Endpoint, true,
+	HttpClient->Get(UTF8_TO_TCHAR(Plan.Endpoint.c_str()), true,
 		FOnHttpResponse::CreateLambda(
-			[WeakSelf, CapturedOnComplete, CapturedCacheKey](const FHorizonNetworkResponse& Response)
+			[WeakSelf, OnComplete, CacheKey, ActionName](const FHorizonNetworkResponse& Response)
 			{
 				UHorizonLeaderboardManager* Self = WeakSelf.Get();
 				if (!Self)
@@ -167,34 +211,37 @@ void UHorizonLeaderboardManager::GetTop(int32 Limit, bool bUseCache, FOnLeaderbo
 
 				if (!Response.bSuccess)
 				{
-					UE_LOG(LogHorizonSDK, Warning, TEXT("Leaderboard::GetTop -- Failed: %s"), *Response.ErrorMessage);
-					CapturedOnComplete.ExecuteIfBound(false, TArray<FHorizonLeaderboardEntry>());
+					// 404 NO_PREVIOUS_PERIOD: the board has no ended period yet.
+					Self->LastErrorCode = Response.GetErrorCodeString();
+					UE_LOG(LogHorizonSDK, Warning, TEXT("Leaderboard::%s -- Failed (%s): %s"), *ActionName, *Self->LastErrorCode, *Response.ErrorMessage);
+					OnComplete.ExecuteIfBound(false, TArray<FHorizonLeaderboardEntry>(), FHorizonLeaderboardPeriodWindow(), Self->LastErrorCode);
 					return;
 				}
 
 				TArray<FHorizonLeaderboardEntry> Entries = ParseEntries(Response.JsonData);
-				Self->EntriesCache.Add(CapturedCacheKey, Entries);
+				const FHorizonLeaderboardPeriodWindow Window = FHorizonLeaderboardPeriodWindow::FromField(Response.JsonData, TEXT("period"));
+				Self->EntriesCache.Add(CacheKey, Entries);
+				Self->PeriodCache.Add(CacheKey, Window);
+				Self->LastErrorCode.Empty();
 
-				UE_LOG(LogHorizonSDK, Log, TEXT("Leaderboard::GetTop -- Retrieved %d entries."), Entries.Num());
-				CapturedOnComplete.ExecuteIfBound(true, Entries);
+				UE_LOG(LogHorizonSDK, Log, TEXT("Leaderboard::%s -- Retrieved %d entries."), *ActionName, Entries.Num());
+				OnComplete.ExecuteIfBound(true, Entries, Window, FString());
 			}
 		));
 }
 
-// ============================================================
-// Get Rank
-// ============================================================
-
-void UHorizonLeaderboardManager::GetRank(bool bUseCache, FOnLeaderboardRankComplete OnComplete, const FString& BoardKey)
+void UHorizonLeaderboardManager::GetRankForPeriod(const FString& BoardKey, EHorizonLeaderboardPeriod Period, bool bUseCache, FOnLeaderboardPeriodRankComplete OnComplete)
 {
-	if (!AuthManager || !AuthManager->IsSignedIn())
+	if (!AuthManager || !HttpClient || !AuthManager->IsSignedIn())
 	{
 		UE_LOG(LogHorizonSDK, Warning, TEXT("Leaderboard::GetRank -- User is not signed in."));
-		OnComplete.ExecuteIfBound(false, FHorizonLeaderboardEntry());
+		LastErrorCode = TEXT("SESSION_REQUIRED");
+		OnComplete.ExecuteIfBound(false, FHorizonLeaderboardEntry(), FHorizonLeaderboardPeriodWindow(), LastErrorCode);
 		return;
 	}
 
-	const FString CacheKey = BuildLeaderboardCacheKey(BoardKey, TEXT("rank"), 0);
+	const bool bPrevious = Period == EHorizonLeaderboardPeriod::Previous;
+	const FString CacheKey = BuildLeaderboardCacheKey(BoardKey, TEXT("rank"), 0, bPrevious);
 
 	if (bUseCache)
 	{
@@ -202,22 +249,28 @@ void UHorizonLeaderboardManager::GetRank(bool bUseCache, FOnLeaderboardRankCompl
 		if (Cached)
 		{
 			UE_LOG(LogHorizonSDK, Verbose, TEXT("Leaderboard::GetRank -- Returning cached rank for key '%s'."), *CacheKey);
-			OnComplete.ExecuteIfBound(true, *Cached);
+			const FHorizonLeaderboardPeriodWindow* CachedPeriod = PeriodCache.Find(CacheKey);
+			OnComplete.ExecuteIfBound(true, *Cached, CachedPeriod ? *CachedPeriod : FHorizonLeaderboardPeriodWindow(), FString());
 			return;
 		}
 	}
 
 	const FString UserId = AuthManager->GetCurrentUser().UserId;
-	const FString BaseEndpoint = BuildLeaderboardEndpoint(BoardKey, TEXT("rank"));
-	const FString Endpoint = FString::Printf(TEXT("%s?userId=%s"), *BaseEndpoint, *UserId);
+	const HorizonTransportContract::FLeaderboardRequestPlan Plan = HorizonTransportContract::BuildLeaderboardReadPlan(
+		TCHAR_TO_UTF8(*UserId), TCHAR_TO_UTF8(*BoardKey), "rank", "", bPrevious);
+	if (!Plan.bShouldSend)
+	{
+		LastErrorCode = UTF8_TO_TCHAR(Plan.ErrorCode.c_str());
+		UE_LOG(LogHorizonSDK, Warning, TEXT("Leaderboard::GetRank -- %s"), *LastErrorCode);
+		OnComplete.ExecuteIfBound(false, FHorizonLeaderboardEntry(), FHorizonLeaderboardPeriodWindow(), LastErrorCode);
+		return;
+	}
 
 	TWeakObjectPtr<UHorizonLeaderboardManager> WeakSelf(this);
-	FOnLeaderboardRankComplete CapturedOnComplete = OnComplete;
-	FString CapturedCacheKey = CacheKey;
 
-	HttpClient->Get(Endpoint, true,
+	HttpClient->Get(UTF8_TO_TCHAR(Plan.Endpoint.c_str()), true,
 		FOnHttpResponse::CreateLambda(
-			[WeakSelf, CapturedOnComplete, CapturedCacheKey](const FHorizonNetworkResponse& Response)
+			[WeakSelf, OnComplete, CacheKey](const FHorizonNetworkResponse& Response)
 			{
 				UHorizonLeaderboardManager* Self = WeakSelf.Get();
 				if (!Self)
@@ -227,57 +280,46 @@ void UHorizonLeaderboardManager::GetRank(bool bUseCache, FOnLeaderboardRankCompl
 
 				if (!Response.bSuccess)
 				{
-					UE_LOG(LogHorizonSDK, Warning, TEXT("Leaderboard::GetRank -- Failed: %s"), *Response.ErrorMessage);
-					CapturedOnComplete.ExecuteIfBound(false, FHorizonLeaderboardEntry());
+					Self->LastErrorCode = Response.GetErrorCodeString();
+					UE_LOG(LogHorizonSDK, Warning, TEXT("Leaderboard::GetRank -- Failed (%s): %s"), *Self->LastErrorCode, *Response.ErrorMessage);
+					OnComplete.ExecuteIfBound(false, FHorizonLeaderboardEntry(), FHorizonLeaderboardPeriodWindow(), Self->LastErrorCode);
 					return;
 				}
 
 				FHorizonLeaderboardEntry Entry = FHorizonLeaderboardEntry::FromJson(Response.JsonData);
-				Self->RankCache.Add(CapturedCacheKey, Entry);
+				const FHorizonLeaderboardPeriodWindow Window = FHorizonLeaderboardPeriodWindow::FromField(Response.JsonData, TEXT("period"));
+				Self->RankCache.Add(CacheKey, Entry);
+				Self->PeriodCache.Add(CacheKey, Window);
+				Self->LastErrorCode.Empty();
 
 				UE_LOG(LogHorizonSDK, Log, TEXT("Leaderboard::GetRank -- Position: %d, Score: %lld"), Entry.Position, Entry.Score);
-				CapturedOnComplete.ExecuteIfBound(true, Entry);
+				OnComplete.ExecuteIfBound(true, Entry, Window, FString());
 			}
 		));
 }
 
 // ============================================================
-// Get Around
+// Rewards of the previous period (TASK-1168)
 // ============================================================
 
-void UHorizonLeaderboardManager::GetAround(int32 Range, bool bUseCache, FOnLeaderboardEntriesComplete OnComplete, const FString& BoardKey)
+void UHorizonLeaderboardManager::GetReward(const FString& BoardKey, FOnLeaderboardRewardComplete OnComplete)
 {
-	if (!AuthManager || !AuthManager->IsSignedIn())
+	const FString UserId = AuthManager ? AuthManager->GetCurrentUser().UserId : FString();
+	const FString SessionToken = HttpClient ? HttpClient->GetSessionToken() : FString();
+	const HorizonTransportContract::FLeaderboardRequestPlan Plan = HorizonTransportContract::BuildLeaderboardRewardStatusPlan(
+		TCHAR_TO_UTF8(*UserId), TCHAR_TO_UTF8(*SessionToken), TCHAR_TO_UTF8(*BoardKey));
+	if (!HttpClient || !Plan.bShouldSend)
 	{
-		UE_LOG(LogHorizonSDK, Warning, TEXT("Leaderboard::GetAround -- User is not signed in."));
-		OnComplete.ExecuteIfBound(false, TArray<FHorizonLeaderboardEntry>());
+		LastErrorCode = Plan.ErrorCode.empty() ? FString(TEXT("SESSION_REQUIRED")) : FString(UTF8_TO_TCHAR(Plan.ErrorCode.c_str()));
+		UE_LOG(LogHorizonSDK, Warning, TEXT("Leaderboard::GetReward -- %s"), *LastErrorCode);
+		OnComplete.ExecuteIfBound(false, FHorizonLeaderboardRewardStatus(), LastErrorCode, LastErrorCode);
 		return;
 	}
 
-	const FString CacheKey = BuildLeaderboardCacheKey(BoardKey, TEXT("around"), Range);
-
-	if (bUseCache)
-	{
-		const TArray<FHorizonLeaderboardEntry>* Cached = EntriesCache.Find(CacheKey);
-		if (Cached)
-		{
-			UE_LOG(LogHorizonSDK, Verbose, TEXT("Leaderboard::GetAround -- Returning cached data for key '%s'."), *CacheKey);
-			OnComplete.ExecuteIfBound(true, *Cached);
-			return;
-		}
-	}
-
-	const FString UserId = AuthManager->GetCurrentUser().UserId;
-	const FString BaseEndpoint = BuildLeaderboardEndpoint(BoardKey, TEXT("around"));
-	const FString Endpoint = FString::Printf(TEXT("%s?userId=%s&range=%d"), *BaseEndpoint, *UserId, Range);
-
 	TWeakObjectPtr<UHorizonLeaderboardManager> WeakSelf(this);
-	FOnLeaderboardEntriesComplete CapturedOnComplete = OnComplete;
-	FString CapturedCacheKey = CacheKey;
-
-	HttpClient->Get(Endpoint, true,
+	HttpClient->Get(UTF8_TO_TCHAR(Plan.Endpoint.c_str()), Plan.bUseSessionToken,
 		FOnHttpResponse::CreateLambda(
-			[WeakSelf, CapturedOnComplete, CapturedCacheKey](const FHorizonNetworkResponse& Response)
+			[WeakSelf, OnComplete](const FHorizonNetworkResponse& Response)
 			{
 				UHorizonLeaderboardManager* Self = WeakSelf.Get();
 				if (!Self)
@@ -285,20 +327,104 @@ void UHorizonLeaderboardManager::GetAround(int32 Range, bool bUseCache, FOnLeade
 					return;
 				}
 
+				FHorizonLeaderboardRewardStatus Reward;
 				if (!Response.bSuccess)
 				{
-					UE_LOG(LogHorizonSDK, Warning, TEXT("Leaderboard::GetAround -- Failed: %s"), *Response.ErrorMessage);
-					CapturedOnComplete.ExecuteIfBound(false, TArray<FHorizonLeaderboardEntry>());
+					Self->LastErrorCode = Response.GetErrorCodeString();
+					UE_LOG(LogHorizonSDK, Warning, TEXT("Leaderboard::GetReward -- Failed (%s): %s"), *Self->LastErrorCode, *Response.ErrorMessage);
+					OnComplete.ExecuteIfBound(false, Reward, Self->LastErrorCode, Response.ErrorMessage);
+					return;
+				}
+				if (!FHorizonLeaderboardRewardStatus::TryFromJson(Response.JsonData, Reward))
+				{
+					Self->LastErrorCode = TEXT("INVALID_RESPONSE");
+					OnComplete.ExecuteIfBound(false, FHorizonLeaderboardRewardStatus(), Self->LastErrorCode, TEXT("Reward status without status."));
 					return;
 				}
 
-				TArray<FHorizonLeaderboardEntry> Entries = ParseEntries(Response.JsonData);
-				Self->EntriesCache.Add(CapturedCacheKey, Entries);
-
-				UE_LOG(LogHorizonSDK, Log, TEXT("Leaderboard::GetAround -- Retrieved %d entries."), Entries.Num());
-				CapturedOnComplete.ExecuteIfBound(true, Entries);
+				Self->LastErrorCode.Empty();
+				UE_LOG(LogHorizonSDK, Log, TEXT("Leaderboard::GetReward -- %s (rank %lld)."), *Reward.StatusName, Reward.Rank);
+				OnComplete.ExecuteIfBound(true, Reward, FString(), FString());
 			}
-			));
+		));
+}
+
+void UHorizonLeaderboardManager::ClaimReward(const FString& BoardKey, FOnLeaderboardRewardClaimComplete OnComplete)
+{
+	const FString UserId = AuthManager ? AuthManager->GetCurrentUser().UserId : FString();
+	const FString SessionToken = HttpClient ? HttpClient->GetSessionToken() : FString();
+	const HorizonTransportContract::FLeaderboardRequestPlan Plan = HorizonTransportContract::BuildLeaderboardRewardClaimPlan(
+		TCHAR_TO_UTF8(*UserId), TCHAR_TO_UTF8(*SessionToken), TCHAR_TO_UTF8(*BoardKey));
+	if (!HttpClient || !Plan.bShouldSend)
+	{
+		LastErrorCode = Plan.ErrorCode.empty() ? FString(TEXT("SESSION_REQUIRED")) : FString(UTF8_TO_TCHAR(Plan.ErrorCode.c_str()));
+		UE_LOG(LogHorizonSDK, Warning, TEXT("Leaderboard::ClaimReward -- %s"), *LastErrorCode);
+		OnComplete.ExecuteIfBound(false, FHorizonLeaderboardRewardClaim(), LastErrorCode, LastErrorCode);
+		return;
+	}
+
+	TSharedPtr<FJsonObject> Body;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(UTF8_TO_TCHAR(Plan.BodyJson.c_str()));
+	if (!FJsonSerializer::Deserialize(Reader, Body) || !Body.IsValid())
+	{
+		LastErrorCode = TEXT("INVALID_REQUEST");
+		OnComplete.ExecuteIfBound(false, FHorizonLeaderboardRewardClaim(), LastErrorCode, TEXT("Failed to build the claim request."));
+		return;
+	}
+
+	TWeakObjectPtr<UHorizonLeaderboardManager> WeakSelf(this);
+	HttpClient->PostJson(Body.ToSharedRef(), UTF8_TO_TCHAR(Plan.Endpoint.c_str()), Plan.bUseSessionToken,
+		FOnHttpResponse::CreateLambda(
+			[WeakSelf, OnComplete, UserId](const FHorizonNetworkResponse& Response)
+			{
+				UHorizonLeaderboardManager* Self = WeakSelf.Get();
+				if (!Self)
+				{
+					return;
+				}
+
+				FHorizonLeaderboardRewardClaim Claim;
+				if (!Response.bSuccess)
+				{
+					// 404 NO_REWARD, 409 REWARD_NOT_FINAL, 409 REWARD_CONFLICT (retry is fine),
+					// RATE_LIMITED once the HTTP client's Retry-After retries are used up.
+					Self->LastErrorCode = Response.GetErrorCodeString();
+					UE_LOG(LogHorizonSDK, Warning, TEXT("Leaderboard::ClaimReward -- Failed (%s): %s"), *Self->LastErrorCode, *Response.ErrorMessage);
+					OnComplete.ExecuteIfBound(false, Claim, Self->LastErrorCode, Response.ErrorMessage);
+					return;
+				}
+
+				const TSharedPtr<FJsonObject>* ValuesObject = nullptr;
+				if (!FHorizonLeaderboardRewardStatus::TryFromClaimJson(Response.JsonData, Claim.Reward, Claim.bAlreadyClaimed)
+					|| !Response.JsonData->TryGetObjectField(TEXT("playerValues"), ValuesObject) || !ValuesObject
+					|| !FHorizonPlayerValuesState::TryFromJson(*ValuesObject, Claim.PlayerValues))
+				{
+					// The claim may have been credited: sending it again is safe (alreadyClaimed).
+					Self->LastErrorCode = TEXT("INVALID_RESPONSE");
+					OnComplete.ExecuteIfBound(false, FHorizonLeaderboardRewardClaim(), Self->LastErrorCode, TEXT("Invalid claim response."));
+					return;
+				}
+
+				// Adopt the authoritative balances like an Inbox claim. A refused snapshot (other
+				// player signed in meanwhile, older revision) leaves the cache; the claim stands and
+				// bPlayerValuesApplied tells the game to reload its player values.
+				Claim.bPlayerValuesApplied = Self->PlayerValues && Self->PlayerValues->AcceptServerState(UserId, Claim.PlayerValues);
+				if (!Claim.bPlayerValuesApplied)
+				{
+					UE_LOG(LogHorizonSDK, Warning, TEXT("Leaderboard::ClaimReward -- Reward claimed, but the local player values were not updated (reload them)."));
+				}
+
+				Self->LastErrorCode.Empty();
+				UE_LOG(LogHorizonSDK, Log, TEXT("Leaderboard::ClaimReward -- %s (rank %lld)."),
+					Claim.bAlreadyClaimed ? TEXT("Already claimed") : TEXT("Claimed"), Claim.Reward.Rank);
+				OnComplete.ExecuteIfBound(true, Claim, FString(), FString());
+			}
+		));
+}
+
+bool UHorizonLeaderboardManager::IsRewardClaimRetryable(const FString& ErrorCode)
+{
+	return HorizonTransportContract::IsRewardClaimRetryable(TCHAR_TO_UTF8(*ErrorCode));
 }
 
 // ============================================================
@@ -356,6 +482,7 @@ void UHorizonLeaderboardManager::ClearCache()
 {
 	EntriesCache.Empty();
 	RankCache.Empty();
+	PeriodCache.Empty();
 	UE_LOG(LogHorizonSDK, Verbose, TEXT("Leaderboard cache cleared."));
 }
 

@@ -71,6 +71,8 @@ void UHorizonSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	Leaderboard = NewObject<UHorizonLeaderboardManager>(this);
 	Leaderboard->Initialize(HttpClient, Auth);
+	// A rank reward claim (TASK-1168) adopts the returned balances like an Inbox claim.
+	Leaderboard->SetPlayerValuesManager(PlayerValues);
 
 	RemoteConfig = NewObject<UHorizonRemoteConfigManager>(this);
 	RemoteConfig->Initialize(HttpClient);

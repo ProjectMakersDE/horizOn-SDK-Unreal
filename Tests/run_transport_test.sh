@@ -39,6 +39,16 @@ c++ -std=c++17 \
   -o "$build_dir/validated-actions-model-test"
 "$build_dir/validated-actions-model-test"
 
+# TASK-1168 leaderboard period and reward models against the same UE boundary.
+: > "$model_boundary/HorizonLeaderboardPeriod.generated.h"
+: > "$model_boundary/HorizonLeaderboardBoard.generated.h"
+c++ -std=c++17 \
+  -I "$model_boundary" \
+  -I Plugins/HorizonSDK/Source/HorizonSDK/Public \
+  Tests/LeaderboardPeriodModelParseTest.cpp \
+  -o "$build_dir/leaderboard-period-model-test"
+"$build_dir/leaderboard-period-model-test"
+
 python3 Tests/run_auth_cloud_save_runtime_test.py
 
 c++ -std=c++17 \

@@ -17,7 +17,7 @@ Official Unreal Engine SDK for **horizOn** Backend-as-a-Service by [ProjectMaker
 | Feature | Manager | Description |
 |---------|---------|-------------|
 | 🔐 **Authentication** | `UHorizonAuthManager` | Anonymous, email, Google, and Apple sign-up / sign-in with session caching |
-| 🏆 **Leaderboards** | `UHorizonLeaderboardManager` | Submit scores, retrieve top entries, rank, and surrounding entries |
+| 🏆 **Leaderboards** | `UHorizonLeaderboardManager` | Submit scores, retrieve top entries, rank, and surrounding entries, weekly or monthly scoring periods with rank rewards |
 | ☁️ **Cloud Save** | `UHorizonCloudSaveManager` | Save and load player data in JSON or binary format |
 | 🔄 **Realtime** | `UHorizonRealtimeManager` | Optional Cloud invalidations for inbox, matches and chat; HTTP content reload |
 | ⚙️ **Remote Config** | `UHorizonRemoteConfigManager` | Typed key-value retrieval (string, int, float, bool) with caching |
@@ -219,6 +219,53 @@ for (const FHorizonLeaderboardEntry& Entry : Entries)
         Entry.Position, *Entry.Username, Entry.Score, *Avatar, Entry.Profile.Badges.Num());
 }
 ```
+
+#### Scoring periods and rank rewards
+
+A board can run in weekly or monthly scoring periods. `ListBoards` fills
+`FHorizonLeaderboardBoard::Period` (`bPresent` is false for boards that never had a schedule):
+`Type` (`CONTINUOUS`, `WEEKLY`, `MONTHLY`), `Weekday` (1 = Monday), `MonthDay` (0 = last day),
+`Hour` (UTC), the `Current` and `Previous` windows (`Previous.FinalAt`, `bStandingsFinal`),
+the reward tiers `Rewards`, `PreviousRewards` and `NextRewards` (ranks `From`..`To` with
+`Values`) and `TieRule` (`SHARED_RANK`: equal scores share a rank, 1, 1, 3).
+
+Top, rank and around take an optional period on boards read by key. `Current` (default)
+sends no `period` parameter; `Previous` needs a board key (`BOARD_KEY_REQUIRED` locally) and
+fails with `NO_PREVIOUS_PERIOD` (404) while the board has no ended period. The `*ForPeriod`
+variants also return the period window of the response and the error code:
+
+```cpp
+Horizon->Leaderboard->GetTopForPeriod(TEXT("weekly"), EHorizonLeaderboardPeriod::Previous, 10, false,
+    FOnLeaderboardPeriodEntriesComplete::CreateLambda([](bool bSuccess, const TArray<FHorizonLeaderboardEntry>& Entries,
+        const FHorizonLeaderboardPeriodWindow& Period, const FString& ErrorCode) { }));
+```
+
+The reward of the previous period needs the player session. `GetReward` returns
+`NONE`, `PENDING` (`FinalAt`), `AVAILABLE` (`ClaimableUntil`) or `CLAIMED` (`ClaimedAt`) with
+`Rank` and `Values`. `ClaimReward` sends only the user id; the server decides rank and
+amounts. A repeat claim succeeds with `bAlreadyClaimed = true` and credits nothing, so
+sending it again after an unclear result is safe. The returned `PlayerValues` are adopted by
+`Horizon->PlayerValues`. A successful claim always means the reward is credited;
+`bPlayerValuesApplied` is false when the local player values changed while the claim was in
+flight and were left alone, so reload them. Unclaimed rewards expire when the following period
+ends.
+
+```cpp
+Horizon->Leaderboard->ClaimReward(TEXT("weekly"),
+    FOnLeaderboardRewardClaimComplete::CreateLambda([](bool bSuccess, const FHorizonLeaderboardRewardClaim& Claim,
+        const FString& ErrorCode, const FString& ErrorMessage)
+    {
+        if (!bSuccess && UHorizonLeaderboardManager::IsRewardClaimRetryable(ErrorCode)) { /* send again later */ }
+    }));
+```
+
+Claim errors: `NO_REWARD` (404), `REWARD_NOT_FINAL` (409), `REWARD_CONFLICT` (409, a parallel
+claim, send again), `RATE_LIMITED` (429 after the SDK's own `Retry-After` retries),
+`SESSION_REQUIRED` and `BOARD_KEY_REQUIRED`. Blueprint nodes: **Get Leaderboard Reward** and
+**Claim Leaderboard Reward**; **Get Top Scores**, **Get Leaderboard Rank** and **Get Around
+Scores** have an advanced `Period` pin. A validated run whose period standings are already
+final is rejected with `PERIOD_CLOSED` (409): nothing is written, drop the run with
+`DiscardRun`.
 
 ### Cloud Saves
 
@@ -508,7 +555,7 @@ for the run start context, `TICKET_INVALID`,
 `STAGE_REQUIRED`, `STAGE_UNKNOWN`, `SCORE_ABOVE_MAX`, `SCORE_BELOW_MIN`,
 `STAGE_SCORE_ABOVE_MAX`, `STAGE_SCORE_BELOW_MIN`, `DURATION_TOO_SHORT`,
 `SCORE_RATE_TOO_HIGH`, `UNKNOWN_VALUE_KEY`, `DUPLICATE_VALUE_KEY`, `EARNED_ABOVE_MAX`,
-`EARNED_BELOW_MIN`, `INSUFFICIENT_BALANCE`, `SCORE_LIMIT_REACHED`, `PLAYER_BANNED`, `SCORE_REQUIRED`, `PLAYER_NAME_REQUIRED`,
+`EARNED_BELOW_MIN`, `INSUFFICIENT_BALANCE`, `SCORE_LIMIT_REACHED`, `PLAYER_BANNED`, `PERIOD_CLOSED`, `SCORE_REQUIRED`, `PLAYER_NAME_REQUIRED`,
 `LEADERBOARD_NOT_FOUND`, `PLAYER_NOT_FOUND`, `SESSION_FORBIDDEN`,
 `VALIDATED_ACTIONS_UNAVAILABLE`, `RUN_RATE_LIMITED` and `RUN_CAPACITY_REACHED`. The two run
 limits are not retried automatically (the wait can be up to an hour). A backend without the
