@@ -889,16 +889,16 @@ int main()
                 LinkResponse.JsonData->SetStringField("authStatus", "AUTHENTICATED");
             };
 
-            // Non guest Steam link: only the Steam ID changes, one attempt.
+            // Linking Steam to a non guest: only the Steam ID changes, one attempt.
             AppleUser(); ProviderResponse("steam-provider@example.invalid");
             LinkAuth.LinkSteam("ab", OnSteam);
             const auto& User = LinkAuth.CurrentUser;
             Require(!LinkHttp.Requests.back().RetryAllowed && LinkHttp.Requests.back().Body->GetStringField("type") == "STEAM",
-                    "Steam link must be sent once");
-            Require(Ok && Result.SteamId == "76561198000000002" && User.SteamId == "76561198000000002", "Steam link result changed");
+                    "Linking Steam must be sent once");
+            Require(Ok && Result.SteamId == "76561198000000002" && User.SteamId == "76561198000000002", "Linking Steam result changed");
             Require(User.Email == "relay@privaterelay.example.invalid" && User.bIsPrivateRelayEmail && User.bIsEmailVerified &&
                     User.AuthType == EHorizonAuthType::Apple && User.AppleUserId == "apple-sub",
-                    "a non guest Steam link must keep email, verification, relay flag and sign in method");
+                    "linking Steam to a non guest must keep email, verification, relay flag and sign in method");
 
             // Non guest Google link: email and flags stay.
             AppleUser(); ProviderResponse("google-provider@example.invalid");
@@ -923,7 +923,7 @@ int main()
             auto SteamBody = MakeShared<FJsonObject>();
             SteamBody->SetStringField("type", "STEAM"); SteamBody->SetStringField("steamTicket", "ab");
             LinkAuth.LinkAccount(SteamBody, OnLink);
-            Require(Ok && !LinkHttp.Requests.back().RetryAllowed, "a Steam link must be sent once whichever callback is bound");
+            Require(Ok && !LinkHttp.Requests.back().RetryAllowed, "linking Steam must be sent once whichever callback is bound");
             Require(User.AuthType == EHorizonAuthType::Steam && !User.bIsAnonymous && User.AnonymousToken.IsEmpty() &&
                     User.SteamId == "76561198000000002", "guest conversion to Steam changed");
 
