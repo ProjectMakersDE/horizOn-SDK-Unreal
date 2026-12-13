@@ -251,7 +251,7 @@ bool FHorizonAchievementsModelTest::RunTest(const FString&)
     TestFalse(TEXT("Mixed compact date rejected"),FHorizonAchievementsSnapshot::TryFromJson(Compact,S));
     Row->SetField(TEXT("unlockedAt"),MakeShared<FJsonValueNull>()); Row->SetStringField(TEXT("rewardState"),TEXT("none"));
     TestFalse(TEXT("Legacy state still requires original date"),FHorizonAchievementsSnapshot::TryFromJson(Compact,S));
-    // Steam Link (TASK-1201): steamApiName on definitions, newlyUnlockedSteamApiNames next to the unchanged key list.
+    // Steam Integration (TASK-1201): steamApiName on definitions, newlyUnlockedSteamApiNames next to the unchanged key list.
     const FString Steam=Valid.Replace(TEXT("\"key\": \"welcome\", \"name\""),TEXT("\"key\": \"welcome\", \"steamApiName\": \"ACH_WELCOME_1\", \"name\""));
     TestTrue(TEXT("Steam API name accepted"),Parse(Steam,S) && S.Definitions.Num()==3 && S.Definitions[1].SteamApiName==TEXT("ACH_WELCOME_1") && S.Definitions[0].SteamApiName.IsEmpty());
     TestTrue(TEXT("Null Steam API name is empty"),Parse(Valid.Replace(TEXT("\"key\": \"welcome\", \"name\""),TEXT("\"key\": \"welcome\", \"steamApiName\": null, \"name\"")),S) && S.Definitions[1].SteamApiName.IsEmpty());

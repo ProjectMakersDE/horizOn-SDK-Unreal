@@ -5,7 +5,7 @@ The horizOn SDK is a fully-featured Unreal Engine plugin that connects your game
 ## Features
 
 - **Authentication** -- Anonymous, email, Google, Apple and Steam sign-up / sign-in with automatic session caching. Any signed-in player can link further providers.
-- **Steam Link** -- Steam sign in and linking, Steam friends who play the game, Steam API names on achievements. No Steamworks dependency in the plugin.
+- **Steam Integration** -- Steam sign in and linking, Steam friends who play the game, Steam API names on achievements. No Steamworks dependency in the plugin.
 - **Cloud Save** -- Save and load player data in JSON (string) or binary format.
 - **Leaderboard** -- Submit scores, retrieve top entries, player rank, and surrounding entries with in-memory caching.
 - **Remote Config** -- Typed key-value retrieval (string, int, float, bool) with cache support.
@@ -131,7 +131,7 @@ horizOn Dashboard to see one); `bUploadEvidenceManually` shows the `UploadEviden
 ## Documentation
 
 See [Docs/QUICKSTART.md](Docs/QUICKSTART.md) for a 5-minute setup guide and
-[Docs/STEAM.md](Docs/STEAM.md) for Steam Link with a Steamworks example. The Steam example is
+[Docs/STEAM.md](Docs/STEAM.md) for Steam Integration with a Steamworks example. The Steam example is
 documentation only and is not compiled into the plugin.
 
 ## License

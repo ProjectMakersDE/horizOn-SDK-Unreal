@@ -773,7 +773,7 @@ int main()
         News.LoadNews(10, "EN", false, OnNews);
         Require(!NewsSuccess && NewsEntries.empty() && NewsCompletions == 7,
                 "failed News response must complete once without returning cached entries");
-        // Steam sign in (TASK-1201). Contract: docs/features/steam-link/API-ENDPOINTS.md, pinned 2026-12-13.
+        // Steam sign in (TASK-1201). Contract: docs/features/steam-integration/API-ENDPOINTS.md, pinned 2026-12-13.
         auto SteamUserModel = MakeShared<FJsonObject>();
         SteamUserModel->SetStringField("userId", "steam-user");
         SteamUserModel->SetStringField("username", "Persona");
