@@ -183,7 +183,15 @@ struct FHorizonNetworkResponse
     TSharedPtr<FJsonObject> JsonData = MakeShared<FJsonObject>();
     TArray<uint8> BinaryData;
     TArray<FString> Headers;
+    FString ServerErrorCode;
     FString GetHeader(const FString& Name) const;
+    // Mirrors FHorizonNetworkResponse::GetErrorCodeString for the statuses used below.
+    FString GetErrorCodeString() const
+    {
+        if (bSuccess) return FString();
+        if (!ServerErrorCode.IsEmpty()) return ServerErrorCode;
+        return StatusCode == 429 ? FString("RATE_LIMITED") : StatusCode == 0 ? FString("CONNECTION_FAILED") : FString("UNKNOWN");
+    }
 };
 enum class EHorizonCloudSaveWriteStatus { Saved, Conflict, Failed };
 struct FHorizonCloudSaveSnapshot
@@ -226,10 +234,10 @@ struct FHorizonNewsEntry
 using FOnNewsComplete = Delegate<bool, const TArray<FHorizonNewsEntry>&>;
 struct FGuid { static FGuid NewGuid() { return {}; } FString ToString(int) const { return "client-generated-token"; } };
 struct EGuidFormats { static constexpr int DigitsLower = 0; };
-enum class EHorizonAuthType { Anonymous, Email, Google, Apple };
+enum class EHorizonAuthType { Anonymous, Email, Google, Apple, Steam };
 struct FHorizonUserData
 {
-    FString UserId, AccessToken, AnonymousToken, DisplayName, Email, AppleUserId;
+    FString UserId, AccessToken, AnonymousToken, DisplayName, Email, AppleUserId, SteamId;
     bool bIsAnonymous = false, bIsEmailVerified = false, bIsPrivateRelayEmail = false;
     EHorizonAuthType AuthType = EHorizonAuthType::Anonymous;
     void UpdateFromAuthResponse(const TSharedPtr<FJsonObject>& JsonObject);
@@ -240,6 +248,9 @@ struct FOnAnonymousIdentityIssued
     bool IsBound() const { return bool(Function); }
     bool Execute(const FString& P,const FHorizonUserData& U) const { return Function(P,U); }
 };
+struct FHorizonSteamAuthResult { bool bCreated = false; FString SteamId; };
+using FOnSteamAuthComplete = Delegate<bool, const FHorizonSteamAuthResult&, const FString&, const FString&>;
+struct FHorizonSteamRules { static bool IsTicketHex(const FString& Value); };
 struct UHorizonSessionSave
 {
     FString CachedUserId, CachedAccessToken, CachedAnonymousToken, CachedDisplayName;
@@ -283,6 +294,8 @@ struct UHorizonHttpClient
     { Send({"GET", Endpoint, MakeShared<FJsonObject>(), Session}, Callback); }
     void Get(const FString& Endpoint, bool Session, FOnHttpResponse Callback)
     { Send({"GET", Endpoint, MakeShared<FJsonObject>(), Session}, Callback); }
+    void JsonOnce(const TSharedRef<FJsonObject>& Body, const FString& Endpoint, bool bPut, bool Session, FOnHttpResponse Callback)
+    { Send({bPut ? "PUT" : "POST", Endpoint, Body, Session, "application/json", "", false}, Callback); }
 };
 struct UHorizonAuthManager
 {
@@ -298,6 +311,7 @@ struct UHorizonAuthManager
     void HandleAuthResponse(const FHorizonNetworkResponse&, FOnAuthComplete);
     void CacheSession();
     void CheckAuth(FOnAuthComplete Callback);
+    void SignInSteam(const FString&, const FString&, bool, FOnSteamAuthComplete);
     void ClearSession() { CurrentUser = {}; HttpClient->ClearSessionToken(); }
 };
 struct UHorizonCloudSaveManager
@@ -742,7 +756,71 @@ int main()
         News.LoadNews(10, "EN", false, OnNews);
         Require(!NewsSuccess && NewsEntries.empty() && NewsCompletions == 7,
                 "failed News response must complete once without returning cached entries");
-        std::cout << "Unreal production anonymous auth, Cloud Save and News manager methods passed\n";
+        // Steam sign in (TASK-1201). Contract: docs/features/steam-link/API-ENDPOINTS.md, pinned 2026-12-13.
+        auto SteamUserModel = MakeShared<FJsonObject>();
+        SteamUserModel->SetStringField("userId", "steam-user");
+        SteamUserModel->SetStringField("username", "Persona");
+        SteamUserModel->SetStringField("steamId", "76561198000000001");
+        Model.UpdateFromAuthResponse(SteamUserModel);
+        Require(Model.AuthType == EHorizonAuthType::Steam && Model.SteamId == "76561198000000001" && Model.AppleUserId.IsEmpty(),
+                "steamId must map to the Steam auth type");
+        {
+            UHorizonHttpClient SteamHttp;
+            UHorizonAuthManager SteamAuth{&SteamHttp};
+            FHorizonNetworkResponse SteamResponse;
+            SteamHttp.Server = [&](const UHorizonHttpClient::Request&) { return SteamResponse; };
+            bool Ok = false; FHorizonSteamAuthResult Result; FString Code; int Calls = 0;
+            const auto OnSteam = FOnSteamAuthComplete::CreateLambda(
+                [&](bool Success, const FHorizonSteamAuthResult& R, const FString& C, const FString&) { Ok = Success; Result = R; Code = C; ++Calls; });
+
+            SteamAuth.SignInSteam("not-hex", "", true, OnSteam);
+            Require(!Ok && Code == "INVALID_REQUEST" && SteamHttp.Requests.empty() && Calls == 1, "malformed ticket must fail locally");
+
+            SteamResponse.JsonData->SetStringField("userId", "steam-user");
+            SteamResponse.JsonData->SetStringField("username", "Persona");
+            SteamResponse.JsonData->SetStringField("accessToken", "steam-session");
+            SteamResponse.JsonData->SetStringField("authStatus", "AUTHENTICATED");
+            SteamResponse.JsonData->SetStringField("steamId", "76561198000000001");
+            SteamResponse.JsonData->SetBoolField("created", true);
+            SteamAuth.SignInSteam("14000000A1b2", "Persona", true, OnSteam);
+            const auto& Sent = SteamHttp.Requests.back();
+            Require(Sent.Endpoint == "api/v1/app/user-management/signin" && Sent.Method == "POST" && !Sent.RetryAllowed && !Sent.UseSession,
+                    "Steam sign in must be one unauthenticated POST without retry");
+            bool Create = false; Sent.Body->TryGetBoolField("createIfMissing", Create);
+            Require(Sent.Body->GetStringField("type") == "STEAM" && Sent.Body->GetStringField("steamTicket") == "14000000A1b2" &&
+                    Create && Sent.Body->GetStringField("displayName") == "Persona", "Steam sign in body changed");
+            Require(Ok && Code.IsEmpty() && Result.bCreated && Result.SteamId == "76561198000000001", "Steam sign in result changed");
+            Require(SteamAuth.CurrentUser.AuthType == EHorizonAuthType::Steam && !SteamAuth.CurrentUser.bIsAnonymous &&
+                    SteamHttp.SessionToken == "steam-session" && SteamAuth.OnUserSignedIn.Count == 1, "Steam session not adopted");
+
+            SteamAuth.SignInSteam("ab", "", false, OnSteam);
+            bool CreateOff = true; SteamHttp.Requests.back().Body->TryGetBoolField("createIfMissing", CreateOff);
+            Require(!CreateOff && !SteamHttp.Requests.back().Body->HasField("displayName"), "createIfMissing false and empty name");
+
+            const auto Failure = [&](int Status, const FString& AuthStatus, const FString& ServerCode)
+            {
+                SteamResponse = FHorizonNetworkResponse();
+                SteamResponse.bSuccess = false; SteamResponse.StatusCode = Status; SteamResponse.ServerErrorCode = ServerCode;
+                if (!AuthStatus.IsEmpty()) SteamResponse.JsonData->SetStringField("authStatus", AuthStatus);
+                Ok = true; SteamAuth.SignInSteam("ab", "", true, OnSteam);
+            };
+            for (const char* Status : {"INVALID_STEAM_TICKET", "STEAM_NOT_CONFIGURED", "STEAM_NOT_OWNED", "STEAM_UNAVAILABLE", "USER_NOT_FOUND"})
+            {
+                Failure(Status == FString("STEAM_UNAVAILABLE") ? 503 : 401, Status, "");
+                Require(!Ok && Code == Status && Result.SteamId.IsEmpty(), "Steam authStatus must be the result code");
+            }
+            Failure(400, "", "BAD_REQUEST");
+            Require(!Ok && Code == "NOT_SUPPORTED", "simpleServer unknown sign in type must surface NOT_SUPPORTED");
+            Failure(501, "", "NOT_SUPPORTED");
+            Require(!Ok && Code == "NOT_SUPPORTED", "Cloud-only answer passes through");
+            Failure(429, "", "");
+            Require(!Ok && Code == "RATE_LIMITED", "global rate limit keeps its code");
+            SteamResponse = FHorizonNetworkResponse();
+            SteamResponse.JsonData->SetStringField("authStatus", "AUTHENTICATED");
+            Ok = true; SteamAuth.SignInSteam("ab", "", true, OnSteam);
+            Require(!Ok && Code == "INVALID_RESPONSE", "a success without session must not sign in");
+        }
+        std::cout << "Unreal production anonymous auth, Steam sign in, Cloud Save and News manager methods passed\n";
     }
     catch (const std::exception& Error)
     { std::cerr << Error.what() << '\n'; return 1; }

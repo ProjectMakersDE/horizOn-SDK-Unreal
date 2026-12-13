@@ -21,6 +21,11 @@ public:
     void Unlock(const FString& UserId,const FString& Key,FOnAchievementUnlockComplete Complete);
     void DeliverRewards(const FString& UserId,const TArray<FString>& Keys,FOnAchievementDeliveryComplete Complete);
     UFUNCTION(BlueprintPure,Category="horizOn|Achievements") FHorizonAchievementsSnapshot GetCurrentAchievements();
+    /**
+     * Steam API names of all unlocked achievements in the cached snapshot of the current player, for a
+     * backfill with ISteamUserStats::SetAchievement after linking Steam. Load achievements first. No request.
+     */
+    UFUNCTION(BlueprintPure,Category="horizOn|Achievements|Steam") TArray<FString> GetUnlockedSteamApiNames();
     UFUNCTION(BlueprintCallable,Category="horizOn|Achievements") void ClearCache();
     UFUNCTION(BlueprintCallable,Category="horizOn|Achievements") void RequestAchievements(const FString& UserId,const FString& DefinitionVersion=TEXT(""));
     UFUNCTION(BlueprintCallable,Category="horizOn|Achievements") void UnlockAchievement(const FString& UserId,const FString& Key);

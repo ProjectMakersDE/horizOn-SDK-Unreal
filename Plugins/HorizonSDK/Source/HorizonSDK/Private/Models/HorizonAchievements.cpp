@@ -45,7 +45,8 @@ bool Definition(const TSharedPtr<FJsonObject>& Object,FHorizonAchievementDefinit
     if (!String(Object,TEXT("key"),D.Key,24) || !Key(D.Key) || !String(Object,TEXT("name"),D.Name,120) || FTCHARToUTF8(*D.Name).Length()>120 ||
         !String(Object,TEXT("description"),D.Description,512,true) || FTCHARToUTF8(*D.Description).Length()>512 || !Optional(Object,TEXT("imageUrl"),D.ImageUrl,2048) ||
         (!D.ImageUrl.IsEmpty() && !D.ImageUrl.StartsWith(TEXT("http://")) && !D.ImageUrl.StartsWith(TEXT("https://"))) || !Boolean(Object,TEXT("hidden"),D.bHidden) ||
-        !Boolean(Object,TEXT("active"),D.bActive) || !String(Object,TEXT("mode"),D.Mode,16) || !Object->TryGetObjectField(TEXT("rewards"),Reward) || !Amounts(*Reward,D.Rewards.Values)) return false;
+        !Boolean(Object,TEXT("active"),D.bActive) || !String(Object,TEXT("mode"),D.Mode,16) || !Object->TryGetObjectField(TEXT("rewards"),Reward) || !Amounts(*Reward,D.Rewards.Values) ||
+        !Optional(Object,TEXT("steamApiName"),D.SteamApiName,128) || (!D.SteamApiName.IsEmpty() && !FHorizonSteamRules::IsSteamApiName(D.SteamApiName))) return false;
     auto Condition=Object->TryGetField(TEXT("condition"));
     if (D.Mode==TEXT("manual")) return !Condition || Condition->IsNull();
     if (D.Mode!=TEXT("statistic") || !Condition || Condition->Type!=EJson::Object ||
@@ -114,6 +115,7 @@ bool FHorizonAchievementUnlockResponse::TryFromJson(const TSharedPtr<FJsonObject
         !HorizonAchievementsJson::Boolean(Json,TEXT("replayed"),R.bReplayed) || !Json->TryGetArrayField(TEXT("newlyUnlocked"),Keys) || Keys->Num()>1 ||
         !HorizonAchievementsJson::Results(Json,TEXT("deliveryResults"),R.DeliveryResults)) return false;
     for (const auto& V:*Keys) { FString Key; if (!V || V->Type!=EJson::String || !V->TryGetString(Key) || !HorizonAchievementsJson::Key(Key)) return false; R.NewlyUnlocked.Add(Key); }
+    if (!FHorizonSteamRules::ReadSteamApiNames(Json,R.NewlyUnlockedSteamApiNames) || R.NewlyUnlockedSteamApiNames.Num()>R.NewlyUnlocked.Num()) return false;
     if (R.bReplayed && !R.NewlyUnlocked.IsEmpty()) return false;
     Out=MoveTemp(R); return true;
 }

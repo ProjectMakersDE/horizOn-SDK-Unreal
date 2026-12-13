@@ -155,3 +155,61 @@ void UHorizonAsync_Auth::HandleAuthResult(bool bSuccess)
 	}
 	SetReadyToDestroy();
 }
+
+// ============================================================
+// Steam
+// ============================================================
+
+UHorizonAsync_SteamAuth* UHorizonAsync_SteamAuth::SignInSteam(const UObject* WorldContextObject, const FString& TicketHex, const FString& DisplayName, bool bCreateIfMissing)
+{
+	UHorizonAsync_SteamAuth* Action = NewObject<UHorizonAsync_SteamAuth>();
+	Action->WorldContext = WorldContextObject;
+	Action->ParamTicketHex = TicketHex;
+	Action->ParamDisplayName = DisplayName;
+	Action->bParamCreateIfMissing = bCreateIfMissing;
+	Action->RegisterWithGameInstance(WorldContextObject);
+	return Action;
+}
+
+UHorizonAsync_SteamAuth* UHorizonAsync_SteamAuth::LinkSteam(const UObject* WorldContextObject, const FString& TicketHex)
+{
+	UHorizonAsync_SteamAuth* Action = NewObject<UHorizonAsync_SteamAuth>();
+	Action->WorldContext = WorldContextObject;
+	Action->ParamTicketHex = TicketHex;
+	Action->bLink = true;
+	Action->RegisterWithGameInstance(WorldContextObject);
+	return Action;
+}
+
+void UHorizonAsync_SteamAuth::Activate()
+{
+	UHorizonSubsystem* Subsystem = UHorizonBlueprintLibrary::GetHorizonSubsystem(WorldContext.Get());
+	if (!Subsystem || !Subsystem->Auth)
+	{
+		HandleResult(false, FHorizonSteamAuthResult(), TEXT("SDK_NOT_READY"), TEXT("horizOn Subsystem or Auth manager not found."));
+		return;
+	}
+
+	FOnSteamAuthComplete Callback = FOnSteamAuthComplete::CreateUObject(this, &UHorizonAsync_SteamAuth::HandleResult);
+	if (bLink)
+	{
+		Subsystem->Auth->LinkSteam(ParamTicketHex, Callback);
+	}
+	else
+	{
+		Subsystem->Auth->SignInSteam(ParamTicketHex, ParamDisplayName, bParamCreateIfMissing, Callback);
+	}
+}
+
+void UHorizonAsync_SteamAuth::HandleResult(bool bSuccess, const FHorizonSteamAuthResult& Result, const FString& Code, const FString& Message)
+{
+	if (bSuccess)
+	{
+		OnSuccess.Broadcast(Result, Code, Message);
+	}
+	else
+	{
+		OnFailure.Broadcast(Result, Code, Message);
+	}
+	SetReadyToDestroy();
+}

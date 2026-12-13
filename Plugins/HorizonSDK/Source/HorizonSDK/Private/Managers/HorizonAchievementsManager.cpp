@@ -16,6 +16,16 @@ void UHorizonAchievementsManager::SyncIdentity()
 }
 void UHorizonAchievementsManager::ClearCache() { SyncIdentity(); ++Epoch; ++Ticket; bBusy=false; Current={}; }
 FHorizonAchievementsSnapshot UHorizonAchievementsManager::GetCurrentAchievements() { SyncIdentity(); return Current; }
+TArray<FString> UHorizonAchievementsManager::GetUnlockedSteamApiNames()
+{
+    SyncIdentity(); TArray<FString> Names;
+    for (const auto& P:Current.Progress)
+    {
+        const auto* D=Current.Definitions.FindByPredicate([&](const FHorizonAchievementDefinition& Item) { return Item.Key==P.Key; });
+        if (D && !D->SteamApiName.IsEmpty()) Names.AddUnique(D->SteamApiName);
+    }
+    return Names;
+}
 bool UHorizonAchievementsManager::IsKey(const FString& Value)
 {
     if (Value.IsEmpty() || Value.Len()>24) return false;

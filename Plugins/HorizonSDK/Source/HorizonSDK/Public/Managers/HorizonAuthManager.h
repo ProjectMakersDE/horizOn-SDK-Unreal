@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "HorizonTypes.h"
 #include "Models/HorizonUserData.h"
+#include "Models/HorizonSteam.h"
 #include "Http/HorizonHttpClient.h"
 #include "HorizonAuthManager.generated.h"
 
@@ -87,6 +88,17 @@ public:
 	 */
 	void SignInWithApple(FOnAuthComplete OnComplete);
 
+	/**
+	 * Sign in with a Steam Web API ticket and create the user on the first start.
+	 * Request the ticket with ISteamUser::GetAuthTicketForWebApi(HORIZON_STEAM_TICKET_IDENTITY) and pass
+	 * the bytes as hex. Request a fresh ticket for every call: the SDK sends it once and never retries.
+	 * @param TicketHex         Ticket bytes as hex string, 1 to 4096 characters.
+	 * @param DisplayName       Optional, used as the horizOn name only when the user is created.
+	 * @param bCreateIfMissing  Create the user when no user has this Steam ID yet. Otherwise USER_NOT_FOUND.
+	 * @param OnComplete        Result carries bCreated and SteamId. Codes: see FOnSteamAuthComplete.
+	 */
+	void SignInSteam(const FString& TicketHex, const FString& DisplayName, bool bCreateIfMissing, FOnSteamAuthComplete OnComplete);
+
 	/** Restore a previous anonymous session from disk and verify with the server. */
 	void RestoreAnonymousSession(FOnAuthComplete OnComplete);
 
@@ -105,20 +117,29 @@ public:
 	/** Verify the current session token is still valid server-side. */
 	void CheckAuth(FOnAuthComplete OnComplete);
 
-	// --- Link guest account ---
+	// --- Link accounts ---
+	// A guest becomes an account of the linked type. A signed-in non guest adds a provider it does not
+	// have yet and keeps its sign in method. The user ID stays the same in both cases.
+	// A provider the user already has fails with PROVIDER_ALREADY_SET, one owned by another user with PROVIDER_ALREADY_LINKED.
 
 	/**
-	 * Upgrade the signed-in guest (anonymous) account to email and password, keeping the same user ID.
-	 * Needs a signed-in guest. The server sends a verification email, so bIsEmailVerified stays false until verified.
-	 * OnComplete receives false and the server message on failure (e.g. email already taken, not a guest, weak password).
+	 * Link email and password to the signed-in user, keeping the same user ID.
+	 * The server sends a verification email, so bIsEmailVerified stays false until verified.
+	 * OnComplete receives false and the server message on failure (e.g. email already taken, provider already set, weak password).
 	 */
 	void LinkEmail(const FString& Email, const FString& Password, FOnRequestComplete OnComplete);
 
-	/** Upgrade the signed-in guest account to Google, keeping the same user ID. */
+	/** Link Google to the signed-in user, keeping the same user ID. */
 	void LinkGoogle(const FString& GoogleAuthCode, const FString& RedirectUri, FOnRequestComplete OnComplete);
 
-	/** Upgrade the signed-in guest account to Apple, keeping the same user ID. */
+	/** Link Apple to the signed-in user, keeping the same user ID. */
 	void LinkApple(const FString& IdentityToken, FOnRequestComplete OnComplete);
+
+	/**
+	 * Link Steam to the signed-in user (guest or not), keeping the same user ID. Pass a fresh Web API
+	 * ticket for HORIZON_STEAM_TICKET_IDENTITY as hex. Sent once, never retried. Result carries SteamId.
+	 */
+	void LinkSteam(const FString& TicketHex, FOnSteamAuthComplete OnComplete);
 
 	// --- State ---
 
@@ -173,8 +194,9 @@ private:
 	/** Common handler for all auth responses (signup / signin). */
 	void HandleAuthResponse(const FHorizonNetworkResponse& Response, FOnAuthComplete OnComplete);
 
-	/** Shared by LinkEmail / LinkGoogle / LinkApple: adds userId and sessionToken, posts to /link and updates the current user. */
-	void LinkAccount(TSharedRef<FJsonObject> Body, FOnRequestComplete OnComplete);
+	/** Shared by all Link methods: adds userId and sessionToken, posts to /link and updates the current user.
+	 * A bound OnSteamComplete receives the typed Steam result and sends the request exactly once. */
+	void LinkAccount(TSharedRef<FJsonObject> Body, FOnRequestComplete OnComplete, FOnSteamAuthComplete OnSteamComplete = FOnSteamAuthComplete());
 
 	/** Persist the current session to disk via UHorizonSessionSave. */
 	void CacheSession();

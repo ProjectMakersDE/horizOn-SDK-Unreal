@@ -38,6 +38,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "horizOn", meta = (WorldContext = "WorldContextObject"))
 	static UHorizonSubsystem* GetHorizonSubsystem(const UObject* WorldContextObject);
 
+	/** Identity for Steam Web API tickets sent to horizOn (HORIZON_STEAM_TICKET_IDENTITY). */
+	UFUNCTION(BlueprintPure, Category = "horizOn|Auth|Steam")
+	static FString GetSteamTicketIdentity();
+
 	/** Returns true if the SDK is currently connected to the backend. */
 	UFUNCTION(BlueprintPure, Category = "horizOn", meta = (WorldContext = "WorldContextObject"))
 	static bool IsHorizonConnected(const UObject* WorldContextObject);
