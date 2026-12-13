@@ -45,12 +45,16 @@ struct HORIZONSDK_API FHorizonUserData
     UPROPERTY(BlueprintReadOnly, Category = "horizOn|User")
     bool bIsPrivateRelayEmail = false;
 
+    /** 64 bit Steam ID as 17 digit string. Empty when no Steam account is linked or the server did not report it. */
+    UPROPERTY(BlueprintReadOnly, Category = "horizOn|User")
+    FString SteamId;
+
     bool IsValid() const { return !UserId.IsEmpty() && !AccessToken.IsEmpty(); }
 
     void Clear();
 
     /** Populate from auth response JSON. Field names from server:
      * userId, username, email, accessToken, anonymousToken, authStatus, isAnonymous, isVerified,
-     * googleId, appleUserId, isPrivateRelayEmail */
+     * googleId, appleUserId, isPrivateRelayEmail, steamId */
     void UpdateFromAuthResponse(const TSharedPtr<FJsonObject>& JsonObject);
 };

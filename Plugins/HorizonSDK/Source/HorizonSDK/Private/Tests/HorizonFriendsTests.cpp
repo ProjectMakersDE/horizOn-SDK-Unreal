@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Managers/HorizonFriendsManager.h"
+#include "Models/HorizonSteam.h"
 #include "Managers/HorizonRealtimeManager.h"
 #include "HorizonSubsystem.h"
 #include "HorizonConfig.h"
@@ -254,6 +255,15 @@ bool FHorizonFriendsModelTest::RunTest(const FString&)
     for (const FString& Bad:{Valid.Replace(TEXT("\"lastActiveAt\":null"),TEXT("\"lastActiveAt\":\"\"")),Valid.Replace(TEXT("\"name\":null"),TEXT("\"name\":true")),Valid.Replace(TEXT("\"maxFriends\":20"),TEXT("\"maxFriends\":\"20\"")),Valid.Replace(TEXT("AAAAAAAAQACAAAAAAAAQCQ"),TEXT("AAAAAAAAQACAAAAAAAAQCR"))}) TestFalse(TEXT("Malformed date/type/noncanonical code rejected"),Parse(Bad,S));
     TestTrue(TEXT("Exact UUID and canonical code accepted"),FHorizonFriendLookup::IsPlayerQuery(Peer) && FHorizonFriendLookup::IsPlayerQuery(FHorizonFriendLookup::FriendCodeFor(Peer)));
     TestFalse(TEXT("Noncanonical unused padding bits rejected"),FHorizonFriendLookup::IsPlayerQuery(TEXT("H-AAAAAAAAQACAAAAAAAAQCR")));
+    // Steam Link (TASK-1201): POST /api/v1/app/steam/friends/match response.
+    auto Match=[](const FString& Text,FHorizonSteamFriendsMatch& Out) { TSharedPtr<FJsonObject> Json; return FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Json,FJsonSerializer::EFlags::StoreNumbersAsStrings) && FHorizonSteamFriendsMatch::TryFromJson(Json,Out); };
+    const FString SteamMatch=TEXT("{\"matches\":[{\"steamId\":\"76561198000000001\",\"userId\":\"00000000-0000-4000-8000-000000002009\",\"display\":{\"name\":\"Ana\",\"profile\":{\"avatarId\":\"a1\",\"frameId\":null,\"badges\":[]}},\"state\":\"FRIEND\"}],\"autoFriends\":true,\"friendsRevision\":12}");
+    FHorizonSteamFriendsMatch M;
+    TestTrue(TEXT("Steam friend match parsed"),Match(SteamMatch,M) && M.bPresent && M.bAutoFriends && M.FriendsRevision==12 && M.Matches.Num()==1 && M.Matches[0].SteamId==TEXT("76561198000000001") && M.Matches[0].UserId==Peer && M.Matches[0].State==TEXT("FRIEND") && M.Matches[0].Display.Name==TEXT("Ana") && M.Matches[0].Display.Profile.AvatarId==TEXT("a1"));
+    for (const FString& Bad:{SteamMatch.Replace(TEXT("76561198000000001"),TEXT("7656119800000000x")),SteamMatch.Replace(TEXT("\"friendsRevision\":12"),TEXT("\"friendsRevision\":\"12\"")),SteamMatch.Replace(TEXT("\"autoFriends\":true,"),TEXT("")),SteamMatch.Replace(TEXT("00000000-0000-4000-8000-000000002009"),TEXT("not-a-user"))})
+        TestFalse(TEXT("Malformed Steam ID, revision, flag or user rejected"),Match(Bad,M));
+    TestTrue(TEXT("Steam ID rule"),FHorizonSteamRules::IsSteamId(TEXT("76561198000000001")) && !FHorizonSteamRules::IsSteamId(TEXT("7656119800000000")) && !FHorizonSteamRules::IsSteamId(TEXT("7656119800000000a")));
+    TestTrue(TEXT("Ticket rule"),FHorizonSteamRules::IsTicketHex(TEXT("14000000A1b2")) && !FHorizonSteamRules::IsTicketHex(TEXT("")) && !FHorizonSteamRules::IsTicketHex(TEXT("14z")) && !FHorizonSteamRules::IsTicketHex(FString::ChrN(4097,TEXT('a'))));
     auto* Realtime=NewObject<UHorizonRealtimeManager>(); TestTrue(TEXT("Own-player friend invalidations supported"),Realtime->Subscribe(TEXT("friends:00000000-0000-4000-8000-000000001009"))); Realtime->Close();
     return true;
 }

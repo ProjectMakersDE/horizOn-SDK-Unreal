@@ -108,3 +108,21 @@ bool FHorizonFriendsSnapshot::TryFromJson(const TSharedPtr<FJsonObject>& Json,FH
     }
     S.bPresent=true; Out=MoveTemp(S); return true;
 }
+bool FHorizonSteamFriendsMatch::TryFromJson(const TSharedPtr<FJsonObject>& Json,FHorizonSteamFriendsMatch& Out)
+{
+    using namespace HorizonFriendsJson;
+    FHorizonSteamFriendsMatch R; const TArray<TSharedPtr<FJsonValue>>* Rows; TSet<FString> Steam;
+    const auto Auto=Json?Json->TryGetField(TEXT("autoFriends")):nullptr;
+    if (!Json || !Json->TryGetArrayField(TEXT("matches"),Rows) || Rows->Num()>2000 || !Auto || Auto->Type!=EJson::Boolean || !Auto->TryGetBool(R.bAutoFriends) ||
+        !Number(Json,TEXT("friendsRevision"),R.FriendsRevision)) return false;
+    for (const auto& V:*Rows)
+    {
+        FHorizonSteamFriendMatch M;
+        if (!V || V->Type!=EJson::Object || !String(V->AsObject(),TEXT("steamId"),M.SteamId,17) || M.SteamId.Len()!=17 || Steam.Contains(M.SteamId) ||
+            !String(V->AsObject(),TEXT("userId"),M.UserId,36) || !Uuid(M.UserId) || !String(V->AsObject(),TEXT("state"),M.State,32) ||
+            !Display(V->AsObject()->TryGetField(TEXT("display")),M.Display)) return false;
+        for (TCHAR C:M.SteamId) if (C<'0' || C>'9') return false;
+        Steam.Add(M.SteamId); R.Matches.Add(M);
+    }
+    R.bPresent=true; Out=MoveTemp(R); return true;
+}

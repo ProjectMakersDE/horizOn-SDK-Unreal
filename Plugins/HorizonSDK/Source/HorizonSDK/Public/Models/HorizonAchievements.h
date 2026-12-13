@@ -3,6 +3,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Models/HorizonPlayerValues.h"
+#include "Models/HorizonSteam.h"
 #include "HorizonAchievements.generated.h"
 class FJsonObject;
 USTRUCT(BlueprintType)
@@ -32,6 +33,8 @@ struct HORIZONSDK_API FHorizonAchievementDefinition
     UPROPERTY(BlueprintReadOnly,Category="horizOn|Achievements") FString Mode;
     UPROPERTY(BlueprintReadOnly,Category="horizOn|Achievements") FHorizonAchievementCondition Condition;
     UPROPERTY(BlueprintReadOnly,Category="horizOn|Achievements") FHorizonAchievementRewards Rewards;
+    /** API name of the matching Steam achievement. Empty when the studio set none. */
+    UPROPERTY(BlueprintReadOnly,Category="horizOn|Achievements") FString SteamApiName;
 };
 USTRUCT(BlueprintType)
 struct HORIZONSDK_API FHorizonAchievementPendingReward
@@ -89,6 +92,8 @@ struct HORIZONSDK_API FHorizonAchievementUnlockResponse
     GENERATED_BODY()
     UPROPERTY(BlueprintReadOnly,Category="horizOn|Achievements") FHorizonAchievementsSnapshot Achievements;
     UPROPERTY(BlueprintReadOnly,Category="horizOn|Achievements") TArray<FString> NewlyUnlocked;
+    /** Steam API names of the NewlyUnlocked achievements that have one, in that order. Pass each to ISteamUserStats::SetAchievement. */
+    UPROPERTY(BlueprintReadOnly,Category="horizOn|Achievements") TArray<FString> NewlyUnlockedSteamApiNames;
     UPROPERTY(BlueprintReadOnly,Category="horizOn|Achievements") bool bReplayed=false;
     UPROPERTY(BlueprintReadOnly,Category="horizOn|Achievements") TArray<FHorizonAchievementDeliveryResult> DeliveryResults;
     static bool TryFromJson(const TSharedPtr<FJsonObject>& Json,FHorizonAchievementUnlockResponse& Out);

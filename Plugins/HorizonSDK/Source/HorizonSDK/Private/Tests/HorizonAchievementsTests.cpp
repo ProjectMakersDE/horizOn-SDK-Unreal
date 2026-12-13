@@ -251,6 +251,21 @@ bool FHorizonAchievementsModelTest::RunTest(const FString&)
     TestFalse(TEXT("Mixed compact date rejected"),FHorizonAchievementsSnapshot::TryFromJson(Compact,S));
     Row->SetField(TEXT("unlockedAt"),MakeShared<FJsonValueNull>()); Row->SetStringField(TEXT("rewardState"),TEXT("none"));
     TestFalse(TEXT("Legacy state still requires original date"),FHorizonAchievementsSnapshot::TryFromJson(Compact,S));
+    // Steam Link (TASK-1201): steamApiName on definitions, newlyUnlockedSteamApiNames next to the unchanged key list.
+    const FString Steam=Valid.Replace(TEXT("\"key\": \"welcome\", \"name\""),TEXT("\"key\": \"welcome\", \"steamApiName\": \"ACH_WELCOME_1\", \"name\""));
+    TestTrue(TEXT("Steam API name accepted"),Parse(Steam,S) && S.Definitions.Num()==3 && S.Definitions[1].SteamApiName==TEXT("ACH_WELCOME_1") && S.Definitions[0].SteamApiName.IsEmpty());
+    TestTrue(TEXT("Null Steam API name is empty"),Parse(Valid.Replace(TEXT("\"key\": \"welcome\", \"name\""),TEXT("\"key\": \"welcome\", \"steamApiName\": null, \"name\"")),S) && S.Definitions[1].SteamApiName.IsEmpty());
+    TestFalse(TEXT("Invalid Steam API name rejected"),Parse(Steam.Replace(TEXT("ACH_WELCOME_1"),TEXT("ACH WELCOME")),S));
+    auto Unlock=[&Steam](const FString& Names,FHorizonAchievementUnlockResponse& Out)
+    {
+        TSharedPtr<FJsonObject> Json; const FString Text=TEXT("{\"achievements\": ")+Steam+TEXT(", \"newlyUnlocked\": [\"welcome\"], \"replayed\": false, \"deliveryResults\": []")+Names+TEXT("}");
+        return FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Json,FJsonSerializer::EFlags::StoreNumbersAsStrings) && FHorizonAchievementUnlockResponse::TryFromJson(Json,Out);
+    };
+    FHorizonAchievementUnlockResponse U;
+    TestTrue(TEXT("Steam names next to keys"),Unlock(TEXT(", \"newlyUnlockedSteamApiNames\": [\"ACH_WELCOME_1\"]"),U) && U.NewlyUnlocked==TArray<FString>{TEXT("welcome")} && U.NewlyUnlockedSteamApiNames==TArray<FString>{TEXT("ACH_WELCOME_1")});
+    TestTrue(TEXT("Older server without Steam names"),Unlock(TEXT(""),U) && U.NewlyUnlockedSteamApiNames.IsEmpty() && U.NewlyUnlocked.Num()==1);
+    TestFalse(TEXT("Malformed Steam names rejected"),Unlock(TEXT(", \"newlyUnlockedSteamApiNames\": [7]"),U));
+    TestFalse(TEXT("More Steam names than unlocks rejected"),Unlock(TEXT(", \"newlyUnlockedSteamApiNames\": [\"A\", \"B\"]"),U));
     auto* Realtime=NewObject<UHorizonRealtimeManager>();
     TestTrue(TEXT("Optional own-player achievement invalidation topic supported"),Realtime->Subscribe(TEXT("achievements:00000000-0000-4000-8000-000000001008")));
     TestFalse(TEXT("Unknown feature topics remain rejected"),Realtime->Subscribe(TEXT("unknown:00000000-0000-4000-8000-000000001008")));

@@ -11,6 +11,44 @@
 #include "iOS/HorizonAppleSignInBridge.h"
 #endif
 
+namespace
+{
+	/** True when the body reports an authStatus other than AUTHENTICATED. */
+	bool HasFailedAuthStatus(const FHorizonNetworkResponse& Response)
+	{
+		FString Status;
+		return Response.JsonData.IsValid() && Response.JsonData->TryGetStringField(TEXT("authStatus"), Status) &&
+			!Status.IsEmpty() && Status != TEXT("AUTHENTICATED");
+	}
+
+	/**
+	 * Error code of a failed Steam sign in or link: the server authStatus, NOT_SUPPORTED for a backend
+	 * without Steam (simpleServer answers an unknown sign in type with 400 BAD_REQUEST and an unknown
+	 * route with 404 NOT_FOUND, Cloud-only features with 501 NOT_SUPPORTED), otherwise the HTTP mapping.
+	 */
+	FString SteamFailureCode(const FHorizonNetworkResponse& Response)
+	{
+		FString Status;
+		if (Response.JsonData.IsValid() && Response.JsonData->TryGetStringField(TEXT("authStatus"), Status) &&
+			!Status.IsEmpty() && Status != TEXT("AUTHENTICATED"))
+		{
+			return Status;
+		}
+		const FString& Code = Response.ServerErrorCode;
+		if (Response.StatusCode == 501 || Code == TEXT("NOT_SUPPORTED") ||
+			(Response.StatusCode == 404 && (Code.IsEmpty() || Code == TEXT("NOT_FOUND"))) ||
+			(Response.StatusCode == 400 && Code == TEXT("BAD_REQUEST")))
+		{
+			return TEXT("NOT_SUPPORTED");
+		}
+		if (Response.bSuccess)
+		{
+			return TEXT("INVALID_RESPONSE");
+		}
+		return Response.GetErrorCodeString();
+	}
+}
+
 // ============================================================
 // Initialization
 // ============================================================
@@ -245,6 +283,71 @@ void UHorizonAuthManager::SignInApple(const FString& IdentityToken, FOnAuthCompl
 		FOnHttpResponse::CreateUObject(this, &UHorizonAuthManager::HandleAuthResponse, OnComplete));
 }
 
+void UHorizonAuthManager::SignInSteam(const FString& TicketHex, const FString& DisplayName, bool bCreateIfMissing, FOnSteamAuthComplete OnComplete)
+{
+	if (!FHorizonSteamRules::IsTicketHex(TicketHex))
+	{
+		OnComplete.ExecuteIfBound(false, FHorizonSteamAuthResult(), TEXT("INVALID_REQUEST"), TEXT("Steam ticket must be 1 to 4096 hex characters."));
+		return;
+	}
+
+	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("type"), TEXT("STEAM"));
+	Body->SetStringField(TEXT("steamTicket"), TicketHex);
+	Body->SetBoolField(TEXT("createIfMissing"), bCreateIfMissing);
+	if (!DisplayName.IsEmpty())
+	{
+		Body->SetStringField(TEXT("displayName"), DisplayName);
+	}
+
+	// A Steam ticket is validated once, so the request is sent exactly once and never retried.
+	TWeakObjectPtr<UHorizonAuthManager> WeakSelf(this);
+	HttpClient->JsonOnce(Body, TEXT("api/v1/app/user-management/signin"), false, false,
+		FOnHttpResponse::CreateLambda(
+			[WeakSelf, OnComplete](const FHorizonNetworkResponse& Response)
+			{
+				UHorizonAuthManager* Self = WeakSelf.Get();
+				if (!Self)
+				{
+					return;
+				}
+				FString AccessToken, UserId;
+				if (!Response.bSuccess || HasFailedAuthStatus(Response) || !Response.JsonData.IsValid() ||
+					!Response.JsonData->TryGetStringField(TEXT("accessToken"), AccessToken) || AccessToken.IsEmpty() ||
+					!Response.JsonData->TryGetStringField(TEXT("userId"), UserId) || UserId.IsEmpty())
+				{
+					UE_LOG(LogHorizonSDK, Warning, TEXT("SignInSteam failed: %s"), *Response.ErrorMessage);
+					OnComplete.ExecuteIfBound(false, FHorizonSteamAuthResult(), SteamFailureCode(Response), Response.ErrorMessage);
+					return;
+				}
+
+				// SignInResponse omits the guest flags. A Steam user is never a guest.
+				const TSharedPtr<FJsonObject>& Json = Response.JsonData;
+				if (!Json->HasField(TEXT("isAnonymous")))
+				{
+					Json->SetBoolField(TEXT("isAnonymous"), false);
+				}
+				if (!Json->HasField(TEXT("isVerified")))
+				{
+					Json->SetBoolField(TEXT("isVerified"), false);
+				}
+				Self->CurrentUser.UpdateFromAuthResponse(Json);
+				Self->CurrentUser.AuthType = EHorizonAuthType::Steam;
+				// The response carries no anonymousToken. Drop a previous guest's recovery token so the
+				// cache cannot restore that guest instead of the Steam user.
+				Self->CurrentUser.AnonymousToken.Empty();
+				Self->HttpClient->SetSessionToken(Self->CurrentUser.AccessToken);
+				Self->CacheSession();
+				Self->OnUserSignedIn.Broadcast();
+
+				FHorizonSteamAuthResult Result;
+				Json->TryGetBoolField(TEXT("created"), Result.bCreated);
+				Result.SteamId = Self->CurrentUser.SteamId;
+				UE_LOG(LogHorizonSDK, Log, TEXT("User signed in with Steam: %s (created=%s)"), *Self->CurrentUser.UserId, Result.bCreated ? TEXT("true") : TEXT("false"));
+				OnComplete.ExecuteIfBound(true, Result, TEXT(""), TEXT(""));
+			}));
+}
+
 void UHorizonAuthManager::SignInWithApple(FOnAuthComplete OnComplete)
 {
 #if PLATFORM_IOS
@@ -442,7 +545,7 @@ void UHorizonAuthManager::CheckAuth(FOnAuthComplete OnComplete)
 }
 
 // ============================================================
-// Link guest account
+// Link accounts
 // ============================================================
 
 void UHorizonAuthManager::LinkEmail(const FString& Email, const FString& Password, FOnRequestComplete OnComplete)
@@ -489,24 +592,52 @@ void UHorizonAuthManager::LinkApple(const FString& IdentityToken, FOnRequestComp
 	LinkAccount(Body, OnComplete);
 }
 
-void UHorizonAuthManager::LinkAccount(TSharedRef<FJsonObject> Body, FOnRequestComplete OnComplete)
+void UHorizonAuthManager::LinkSteam(const FString& TicketHex, FOnSteamAuthComplete OnComplete)
 {
+	if (!FHorizonSteamRules::IsTicketHex(TicketHex))
+	{
+		OnComplete.ExecuteIfBound(false, FHorizonSteamAuthResult(), TEXT("INVALID_REQUEST"), TEXT("Steam ticket must be 1 to 4096 hex characters."));
+		return;
+	}
+
+	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("type"), TEXT("STEAM"));
+	Body->SetStringField(TEXT("steamTicket"), TicketHex);
+
+	LinkAccount(Body, FOnRequestComplete(), OnComplete);
+}
+
+void UHorizonAuthManager::LinkAccount(TSharedRef<FJsonObject> Body, FOnRequestComplete OnComplete, FOnSteamAuthComplete OnSteamComplete)
+{
+	// The request type decides transport and merge, never which callback the caller bound.
+	FString LinkType;
+	Body->TryGetStringField(TEXT("type"), LinkType);
+	const bool bSteam = LinkType == TEXT("STEAM");
 	if (!CurrentUser.IsValid())
 	{
 		UE_LOG(LogHorizonSDK, Warning, TEXT("Link account failed: no signed-in user."));
 		OnComplete.ExecuteIfBound(false, TEXT("Not signed in."));
+		OnSteamComplete.ExecuteIfBound(false, FHorizonSteamAuthResult(), TEXT("SESSION_REQUIRED"), TEXT("Not signed in."));
 		return;
 	}
 
 	Body->SetStringField(TEXT("userId"), CurrentUser.UserId);
 	Body->SetStringField(TEXT("sessionToken"), CurrentUser.AccessToken);
+	FString RequestedEmail;
+	Body->TryGetStringField(TEXT("email"), RequestedEmail);
+
+	// The link sends its token in the body, so the transport does not guard the session. The response
+	// only applies to the user and session that started it.
+	const FString InitiatingUserId = CurrentUser.UserId;
+	const FString InitiatingToken = CurrentUser.AccessToken;
+	const uint64 InitiatingEpoch = HttpClient->GetRequestContextEpoch();
 
 	TWeakObjectPtr<UHorizonAuthManager> WeakSelf(this);
 	FOnRequestComplete CapturedOnComplete = OnComplete;
 
-	HttpClient->PostJson(Body, TEXT("api/v1/app/user-management/link"), false,
-		FOnHttpResponse::CreateLambda(
-			[WeakSelf, CapturedOnComplete](const FHorizonNetworkResponse& Response)
+	const FOnHttpResponse Callback = FOnHttpResponse::CreateLambda(
+			[WeakSelf, CapturedOnComplete, OnSteamComplete, bSteam, LinkType, RequestedEmail, InitiatingUserId, InitiatingToken, InitiatingEpoch]
+			(const FHorizonNetworkResponse& Response)
 			{
 				UHorizonAuthManager* Self = WeakSelf.Get();
 				if (!Self)
@@ -514,50 +645,74 @@ void UHorizonAuthManager::LinkAccount(TSharedRef<FJsonObject> Body, FOnRequestCo
 					return;
 				}
 
-				if (!Response.bSuccess)
+				if (Self->CurrentUser.UserId != InitiatingUserId || Self->CurrentUser.AccessToken != InitiatingToken ||
+					Self->HttpClient->GetRequestContextEpoch() != InitiatingEpoch)
+				{
+					UE_LOG(LogHorizonSDK, Warning, TEXT("Link account response dropped: the session changed while linking."));
+					CapturedOnComplete.ExecuteIfBound(false, TEXT("Session changed while linking."));
+					OnSteamComplete.ExecuteIfBound(false, FHorizonSteamAuthResult(), TEXT("SESSION_CHANGED"), TEXT("Session changed while linking."));
+					return;
+				}
+
+				if (!Response.bSuccess || (bSteam && HasFailedAuthStatus(Response)))
 				{
 					UE_LOG(LogHorizonSDK, Warning, TEXT("Link account failed: %s"), *Response.ErrorMessage);
 					CapturedOnComplete.ExecuteIfBound(false, Response.ErrorMessage);
+					OnSteamComplete.ExecuteIfBound(false, FHorizonSteamAuthResult(), SteamFailureCode(Response), Response.ErrorMessage);
 					return;
 				}
 
 				// The link response carries no token: the current session token keeps working.
 				// The server deleted the guest anonymous token, so drop the local copy too.
 				FHorizonUserData& User = Self->CurrentUser;
+				const bool bWasGuest = User.bIsAnonymous;
 				User.bIsAnonymous = false;
 				User.AnonymousToken.Empty();
-				User.Email.Empty();
-				User.AppleUserId.Empty();
-				User.bIsPrivateRelayEmail = false;
-				User.bIsEmailVerified = false;
+				const TSharedPtr<FJsonObject>& Json = Response.JsonData;
+				FString StringValue;
+				bool bFlag = false;
 
-				if (Response.JsonData.IsValid())
+				if (bWasGuest)
 				{
-					const TSharedPtr<FJsonObject>& Json = Response.JsonData;
-					FString StringValue;
-					if (Json->TryGetStringField(TEXT("email"), StringValue))
+					// A guest becomes an account of the linked type.
+					User.Email.Empty();
+					User.AppleUserId.Empty();
+					User.SteamId.Empty();
+					User.bIsPrivateRelayEmail = false;
+					User.bIsEmailVerified = false;
+					if (Json.IsValid())
 					{
-						User.Email = StringValue;
-					}
-					bool bFlag = false;
-					if (Json->TryGetBoolField(TEXT("isVerified"), bFlag))
-					{
-						User.bIsEmailVerified = bFlag;
-					}
-					if (Json->TryGetBoolField(TEXT("isPrivateRelayEmail"), bFlag))
-					{
-						User.bIsPrivateRelayEmail = bFlag;
-					}
-					if (Json->TryGetStringField(TEXT("appleUserId"), StringValue))
-					{
-						User.AppleUserId = StringValue;
+						if (Json->TryGetStringField(TEXT("email"), StringValue))
+						{
+							User.Email = StringValue;
+						}
+						if (Json->TryGetBoolField(TEXT("isVerified"), bFlag))
+						{
+							User.bIsEmailVerified = bFlag;
+						}
+						if (Json->TryGetBoolField(TEXT("isPrivateRelayEmail"), bFlag))
+						{
+							User.bIsPrivateRelayEmail = bFlag;
+						}
+						if (Json->TryGetStringField(TEXT("appleUserId"), StringValue))
+						{
+							User.AppleUserId = StringValue;
+						}
+						if (Json->TryGetStringField(TEXT("steamId"), StringValue))
+						{
+							User.SteamId = StringValue;
+						}
 					}
 
-					if (!User.AppleUserId.IsEmpty())
+					if (bSteam)
+					{
+						User.AuthType = EHorizonAuthType::Steam;
+					}
+					else if (!User.AppleUserId.IsEmpty())
 					{
 						User.AuthType = EHorizonAuthType::Apple;
 					}
-					else if (Json->TryGetStringField(TEXT("googleId"), StringValue) && !StringValue.IsEmpty())
+					else if (Json.IsValid() && Json->TryGetStringField(TEXT("googleId"), StringValue) && !StringValue.IsEmpty())
 					{
 						User.AuthType = EHorizonAuthType::Google;
 					}
@@ -566,16 +721,59 @@ void UHorizonAuthManager::LinkAccount(TSharedRef<FJsonObject> Body, FOnRequestCo
 						User.AuthType = EHorizonAuthType::Email;
 					}
 				}
-				else
+				else if (LinkType == TEXT("EMAIL"))
 				{
-					User.AuthType = EHorizonAuthType::Email;
+					// A non guest keeps its sign in method. Only an email link changes email and verification.
+					User.Email = RequestedEmail;
+					User.bIsEmailVerified = false;
+					User.bIsPrivateRelayEmail = false;
+					if (Json.IsValid())
+					{
+						if (Json->TryGetStringField(TEXT("email"), StringValue) && !StringValue.IsEmpty())
+						{
+							User.Email = StringValue;
+						}
+						if (Json->TryGetBoolField(TEXT("isVerified"), bFlag))
+						{
+							User.bIsEmailVerified = bFlag;
+						}
+						if (Json->TryGetBoolField(TEXT("isPrivateRelayEmail"), bFlag))
+						{
+							User.bIsPrivateRelayEmail = bFlag;
+						}
+					}
+				}
+				else if (Json.IsValid())
+				{
+					// Google, Apple or Steam on a non guest: the server keeps the stored email, so email,
+					// verification and the Apple relay flag stay. Only the new provider's ID is merged.
+					if (LinkType == TEXT("APPLE") && Json->TryGetStringField(TEXT("appleUserId"), StringValue))
+					{
+						User.AppleUserId = StringValue;
+					}
+					else if (bSteam && Json->TryGetStringField(TEXT("steamId"), StringValue))
+					{
+						User.SteamId = StringValue;
+					}
 				}
 
 				Self->CacheSession();
-				UE_LOG(LogHorizonSDK, Log, TEXT("Guest account linked: %s"), *User.UserId);
+				UE_LOG(LogHorizonSDK, Log, TEXT("Account linked: %s"), *User.UserId);
 				CapturedOnComplete.ExecuteIfBound(true, TEXT(""));
-			}
-		));
+				FHorizonSteamAuthResult Result;
+				Result.SteamId = User.SteamId;
+				OnSteamComplete.ExecuteIfBound(true, Result, TEXT(""), TEXT(""));
+			});
+
+	// A Steam ticket is validated once, so a lost Steam request is never resent with the same ticket.
+	if (bSteam)
+	{
+		HttpClient->JsonOnce(Body, TEXT("api/v1/app/user-management/link"), false, false, Callback);
+	}
+	else
+	{
+		HttpClient->PostJson(Body, TEXT("api/v1/app/user-management/link"), false, Callback);
+	}
 }
 
 // ============================================================
