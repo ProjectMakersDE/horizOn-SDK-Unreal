@@ -43,6 +43,7 @@ user, `Result.SteamId` holds the verified Steam ID. Failure codes:
 | `NOT_SUPPORTED` | The backend has no Steam Link, for example a simpleServer |
 | `INVALID_REQUEST` | The ticket is not 1 to 4096 hex characters, nothing was sent |
 | `SESSION_REQUIRED` | Link without a signed-in user |
+| `SESSION_CHANGED` | Link: the player signed out or switched while the request ran. Nothing was changed locally |
 
 `MatchSteamFriends` sends 1 to 2000 Steam IDs (17 digits each, duplicates are dropped). The result
 `FHorizonSteamFriendsMatch` lists the players of this game among them with `UserId`, public

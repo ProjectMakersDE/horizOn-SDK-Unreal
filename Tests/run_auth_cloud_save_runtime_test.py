@@ -38,6 +38,9 @@ methods.append(extract(private / "Models/HorizonUserData.cpp", "FHorizonUserData
 methods.append(extract(private / "Models/HorizonSteam.cpp", None, "bool FHorizonSteamRules::IsTicketHex("))
 methods.extend(extract(auth, None, signature) for signature in
                ["bool HasFailedAuthStatus(", "FString SteamFailureCode(", "void UHorizonAuthManager::SignInSteam("])
+# Account linking (TASK-1201 review): request type transport, per provider merge, stale session guard.
+methods.extend(extract(auth, "UHorizonAuthManager::" + name) for name in
+               ["LinkEmail", "LinkGoogle", "LinkApple", "LinkSteam", "LinkAccount"])
 methods.append(extract(private / "Models/HorizonNetworkResponse.cpp", None,
                        "FString FHorizonNetworkResponse::GetHeader("))
 methods.extend(extract(cloud, None, signature) for signature in

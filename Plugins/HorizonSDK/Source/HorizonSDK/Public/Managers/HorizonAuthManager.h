@@ -121,6 +121,8 @@ public:
 	// A guest becomes an account of the linked type. A signed-in non guest adds a provider it does not
 	// have yet and keeps its sign in method. The user ID stays the same in both cases.
 	// A provider the user already has fails with PROVIDER_ALREADY_SET, one owned by another user with PROVIDER_ALREADY_LINKED.
+	// For a non guest only the new provider's fields change: email and verification only on LinkEmail.
+	// A response for a user or session that changed meanwhile is dropped and fails with SESSION_CHANGED.
 
 	/**
 	 * Link email and password to the signed-in user, keeping the same user ID.
@@ -195,7 +197,8 @@ private:
 	void HandleAuthResponse(const FHorizonNetworkResponse& Response, FOnAuthComplete OnComplete);
 
 	/** Shared by all Link methods: adds userId and sessionToken, posts to /link and updates the current user.
-	 * A bound OnSteamComplete receives the typed Steam result and sends the request exactly once. */
+	 * The body type decides the transport: STEAM is sent exactly once. A response that arrives after the user
+	 * or session changed is dropped with SESSION_CHANGED. */
 	void LinkAccount(TSharedRef<FJsonObject> Body, FOnRequestComplete OnComplete, FOnSteamAuthComplete OnSteamComplete = FOnSteamAuthComplete());
 
 	/** Persist the current session to disk via UHorizonSessionSave. */

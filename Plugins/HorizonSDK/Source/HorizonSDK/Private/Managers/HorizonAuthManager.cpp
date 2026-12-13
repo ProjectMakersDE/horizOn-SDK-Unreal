@@ -333,6 +333,9 @@ void UHorizonAuthManager::SignInSteam(const FString& TicketHex, const FString& D
 				}
 				Self->CurrentUser.UpdateFromAuthResponse(Json);
 				Self->CurrentUser.AuthType = EHorizonAuthType::Steam;
+				// The response carries no anonymousToken. Drop a previous guest's recovery token so the
+				// cache cannot restore that guest instead of the Steam user.
+				Self->CurrentUser.AnonymousToken.Empty();
 				Self->HttpClient->SetSessionToken(Self->CurrentUser.AccessToken);
 				Self->CacheSession();
 				Self->OnUserSignedIn.Broadcast();
@@ -606,7 +609,10 @@ void UHorizonAuthManager::LinkSteam(const FString& TicketHex, FOnSteamAuthComple
 
 void UHorizonAuthManager::LinkAccount(TSharedRef<FJsonObject> Body, FOnRequestComplete OnComplete, FOnSteamAuthComplete OnSteamComplete)
 {
-	const bool bSteam = OnSteamComplete.IsBound();
+	// The request type decides transport and merge, never which callback the caller bound.
+	FString LinkType;
+	Body->TryGetStringField(TEXT("type"), LinkType);
+	const bool bSteam = LinkType == TEXT("STEAM");
 	if (!CurrentUser.IsValid())
 	{
 		UE_LOG(LogHorizonSDK, Warning, TEXT("Link account failed: no signed-in user."));
@@ -617,16 +623,34 @@ void UHorizonAuthManager::LinkAccount(TSharedRef<FJsonObject> Body, FOnRequestCo
 
 	Body->SetStringField(TEXT("userId"), CurrentUser.UserId);
 	Body->SetStringField(TEXT("sessionToken"), CurrentUser.AccessToken);
+	FString RequestedEmail;
+	Body->TryGetStringField(TEXT("email"), RequestedEmail);
+
+	// The link sends its token in the body, so the transport does not guard the session. The response
+	// only applies to the user and session that started it.
+	const FString InitiatingUserId = CurrentUser.UserId;
+	const FString InitiatingToken = CurrentUser.AccessToken;
+	const uint64 InitiatingEpoch = HttpClient->GetRequestContextEpoch();
 
 	TWeakObjectPtr<UHorizonAuthManager> WeakSelf(this);
 	FOnRequestComplete CapturedOnComplete = OnComplete;
 
 	const FOnHttpResponse Callback = FOnHttpResponse::CreateLambda(
-			[WeakSelf, CapturedOnComplete, OnSteamComplete, bSteam](const FHorizonNetworkResponse& Response)
+			[WeakSelf, CapturedOnComplete, OnSteamComplete, bSteam, LinkType, RequestedEmail, InitiatingUserId, InitiatingToken, InitiatingEpoch]
+			(const FHorizonNetworkResponse& Response)
 			{
 				UHorizonAuthManager* Self = WeakSelf.Get();
 				if (!Self)
 				{
+					return;
+				}
+
+				if (Self->CurrentUser.UserId != InitiatingUserId || Self->CurrentUser.AccessToken != InitiatingToken ||
+					Self->HttpClient->GetRequestContextEpoch() != InitiatingEpoch)
+				{
+					UE_LOG(LogHorizonSDK, Warning, TEXT("Link account response dropped: the session changed while linking."));
+					CapturedOnComplete.ExecuteIfBound(false, TEXT("Session changed while linking."));
+					OnSteamComplete.ExecuteIfBound(false, FHorizonSteamAuthResult(), TEXT("SESSION_CHANGED"), TEXT("Session changed while linking."));
 					return;
 				}
 
@@ -640,59 +664,55 @@ void UHorizonAuthManager::LinkAccount(TSharedRef<FJsonObject> Body, FOnRequestCo
 
 				// The link response carries no token: the current session token keeps working.
 				// The server deleted the guest anonymous token, so drop the local copy too.
-				// A non guest keeps its sign in method and only gains the provider fields the server reports.
 				FHorizonUserData& User = Self->CurrentUser;
 				const bool bWasGuest = User.bIsAnonymous;
 				User.bIsAnonymous = false;
 				User.AnonymousToken.Empty();
+				const TSharedPtr<FJsonObject>& Json = Response.JsonData;
+				FString StringValue;
+				bool bFlag = false;
+
 				if (bWasGuest)
 				{
+					// A guest becomes an account of the linked type.
 					User.Email.Empty();
 					User.AppleUserId.Empty();
 					User.SteamId.Empty();
 					User.bIsPrivateRelayEmail = false;
 					User.bIsEmailVerified = false;
-				}
-
-				if (Response.JsonData.IsValid())
-				{
-					const TSharedPtr<FJsonObject>& Json = Response.JsonData;
-					FString StringValue;
-					if (Json->TryGetStringField(TEXT("email"), StringValue))
+					if (Json.IsValid())
 					{
-						User.Email = StringValue;
-					}
-					bool bFlag = false;
-					if (Json->TryGetBoolField(TEXT("isVerified"), bFlag))
-					{
-						User.bIsEmailVerified = bFlag;
-					}
-					if (Json->TryGetBoolField(TEXT("isPrivateRelayEmail"), bFlag))
-					{
-						User.bIsPrivateRelayEmail = bFlag;
-					}
-					if (Json->TryGetStringField(TEXT("appleUserId"), StringValue))
-					{
-						User.AppleUserId = StringValue;
-					}
-					if (Json->TryGetStringField(TEXT("steamId"), StringValue))
-					{
-						User.SteamId = StringValue;
+						if (Json->TryGetStringField(TEXT("email"), StringValue))
+						{
+							User.Email = StringValue;
+						}
+						if (Json->TryGetBoolField(TEXT("isVerified"), bFlag))
+						{
+							User.bIsEmailVerified = bFlag;
+						}
+						if (Json->TryGetBoolField(TEXT("isPrivateRelayEmail"), bFlag))
+						{
+							User.bIsPrivateRelayEmail = bFlag;
+						}
+						if (Json->TryGetStringField(TEXT("appleUserId"), StringValue))
+						{
+							User.AppleUserId = StringValue;
+						}
+						if (Json->TryGetStringField(TEXT("steamId"), StringValue))
+						{
+							User.SteamId = StringValue;
+						}
 					}
 
-					if (bWasGuest && bSteam)
+					if (bSteam)
 					{
 						User.AuthType = EHorizonAuthType::Steam;
-					}
-					else if (!bWasGuest)
-					{
-						// A non guest keeps the sign in method it used for this session.
 					}
 					else if (!User.AppleUserId.IsEmpty())
 					{
 						User.AuthType = EHorizonAuthType::Apple;
 					}
-					else if (Json->TryGetStringField(TEXT("googleId"), StringValue) && !StringValue.IsEmpty())
+					else if (Json.IsValid() && Json->TryGetStringField(TEXT("googleId"), StringValue) && !StringValue.IsEmpty())
 					{
 						User.AuthType = EHorizonAuthType::Google;
 					}
@@ -701,9 +721,40 @@ void UHorizonAuthManager::LinkAccount(TSharedRef<FJsonObject> Body, FOnRequestCo
 						User.AuthType = EHorizonAuthType::Email;
 					}
 				}
-				else if (bWasGuest)
+				else if (LinkType == TEXT("EMAIL"))
 				{
-					User.AuthType = bSteam ? EHorizonAuthType::Steam : EHorizonAuthType::Email;
+					// A non guest keeps its sign in method. Only an email link changes email and verification.
+					User.Email = RequestedEmail;
+					User.bIsEmailVerified = false;
+					User.bIsPrivateRelayEmail = false;
+					if (Json.IsValid())
+					{
+						if (Json->TryGetStringField(TEXT("email"), StringValue) && !StringValue.IsEmpty())
+						{
+							User.Email = StringValue;
+						}
+						if (Json->TryGetBoolField(TEXT("isVerified"), bFlag))
+						{
+							User.bIsEmailVerified = bFlag;
+						}
+						if (Json->TryGetBoolField(TEXT("isPrivateRelayEmail"), bFlag))
+						{
+							User.bIsPrivateRelayEmail = bFlag;
+						}
+					}
+				}
+				else if (Json.IsValid())
+				{
+					// Google, Apple or Steam on a non guest: the server keeps the stored email, so email,
+					// verification and the Apple relay flag stay. Only the new provider's ID is merged.
+					if (LinkType == TEXT("APPLE") && Json->TryGetStringField(TEXT("appleUserId"), StringValue))
+					{
+						User.AppleUserId = StringValue;
+					}
+					else if (bSteam && Json->TryGetStringField(TEXT("steamId"), StringValue))
+					{
+						User.SteamId = StringValue;
+					}
 				}
 
 				Self->CacheSession();
