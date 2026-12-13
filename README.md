@@ -435,7 +435,7 @@ Blueprints expose RequestAchievements, UnlockAchievement and DeliverAchievementR
 
 `AHorizonAchievementsExample` requires an existing restored session. Load/Unlock/Deliver are explicit UI actions; RefreshAfterStatistics refreshes only after a matching successful non-replayed statistics snapshot with NewlyUnlocked. Retained delivery-key and Inbox claim helpers apply only to old accepted rewards and preserve their original identity. New unlocks grant atomically and create no claim. No signup, startup unlock, polling or automatic claim is introduced.
 
-### Steam Link
+### Steam Integration
 
 Steam sign in, Steam linking, Steam friend matching and Steam API names on achievements. The SDK
 takes no Steamworks dependency: the game passes in a Web API ticket and Steam IDs from its own Steam
@@ -1030,7 +1030,7 @@ Run `bash Tests/run_transport_test.sh` from the repository root. The standalone 
 
 - **[Quickstart Guide](https://horizon.pm/quickstart#unreal)** - Interactive setup
 - **[Plugin README](Plugins/HorizonSDK/README.md)** - Plugin-specific documentation
-- **[Steam Link](Plugins/HorizonSDK/Docs/STEAM.md)** - Steam sign in, friends and achievements with a Steamworks example
+- **[Steam Integration](Plugins/HorizonSDK/Docs/STEAM.md)** - Steam sign in, friends and achievements with a Steamworks example
 - **[horizOn Docs](https://horizon.pm/docs)** - Full API documentation
 
 ## Support

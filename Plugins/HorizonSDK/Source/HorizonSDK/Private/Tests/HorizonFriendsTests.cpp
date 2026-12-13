@@ -255,7 +255,7 @@ bool FHorizonFriendsModelTest::RunTest(const FString&)
     for (const FString& Bad:{Valid.Replace(TEXT("\"lastActiveAt\":null"),TEXT("\"lastActiveAt\":\"\"")),Valid.Replace(TEXT("\"name\":null"),TEXT("\"name\":true")),Valid.Replace(TEXT("\"maxFriends\":20"),TEXT("\"maxFriends\":\"20\"")),Valid.Replace(TEXT("AAAAAAAAQACAAAAAAAAQCQ"),TEXT("AAAAAAAAQACAAAAAAAAQCR"))}) TestFalse(TEXT("Malformed date/type/noncanonical code rejected"),Parse(Bad,S));
     TestTrue(TEXT("Exact UUID and canonical code accepted"),FHorizonFriendLookup::IsPlayerQuery(Peer) && FHorizonFriendLookup::IsPlayerQuery(FHorizonFriendLookup::FriendCodeFor(Peer)));
     TestFalse(TEXT("Noncanonical unused padding bits rejected"),FHorizonFriendLookup::IsPlayerQuery(TEXT("H-AAAAAAAAQACAAAAAAAAQCR")));
-    // Steam Link (TASK-1201): POST /api/v1/app/steam/friends/match response.
+    // Steam Integration (TASK-1201): POST /api/v1/app/steam/friends/match response.
     auto Match=[](const FString& Text,FHorizonSteamFriendsMatch& Out) { TSharedPtr<FJsonObject> Json; return FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Json,FJsonSerializer::EFlags::StoreNumbersAsStrings) && FHorizonSteamFriendsMatch::TryFromJson(Json,Out); };
     const FString SteamMatch=TEXT("{\"matches\":[{\"steamId\":\"76561198000000001\",\"userId\":\"00000000-0000-4000-8000-000000002009\",\"display\":{\"name\":\"Ana\",\"profile\":{\"avatarId\":\"a1\",\"frameId\":null,\"badges\":[]}},\"state\":\"FRIEND\"}],\"autoFriends\":true,\"friendsRevision\":12}");
     FHorizonSteamFriendsMatch M;

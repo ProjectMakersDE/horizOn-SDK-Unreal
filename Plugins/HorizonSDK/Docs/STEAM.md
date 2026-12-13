@@ -1,6 +1,6 @@
-# Steam Link with the horizOn Unreal SDK
+# Steam Integration with the horizOn Unreal SDK
 
-Steam Link connects a game sold on Steam to horizOn. A player who starts the game through Steam
+Steam Integration connects a game sold on Steam to horizOn. A player who starts the game through Steam
 gets a horizOn account without a password. Steam friends who play the game become horizOn friends,
 and horizOn achievements carry the API name of the matching Steam achievement.
 
@@ -40,7 +40,7 @@ user, `Result.SteamId` holds the verified Steam ID. Failure codes:
 | `USER_NOT_FOUND` | Sign in with `bCreateIfMissing` false and no user for this Steam ID |
 | `PROVIDER_ALREADY_SET` | Link: the user already has this provider |
 | `PROVIDER_ALREADY_LINKED` | Link: the provider belongs to another user of this API key |
-| `NOT_SUPPORTED` | The backend has no Steam Link, for example a simpleServer |
+| `NOT_SUPPORTED` | The backend has no Steam Integration, for example a simpleServer |
 | `INVALID_REQUEST` | The ticket is not 1 to 4096 hex characters, nothing was sent |
 | `SESSION_REQUIRED` | Link without a signed-in user |
 | `SESSION_CHANGED` | Link: the player signed out or switched while the request ran. Nothing was changed locally |
@@ -88,7 +88,7 @@ the Online Subsystem, so the ticket callback below arrives without extra code.
 
 class FHorizonSteamWebApiTicket;
 
-/** Steam Link in four steps: sign in, friends, achievements, backfill after linking. */
+/** Steam Integration in four steps: sign in, friends, achievements, backfill after linking. */
 UCLASS()
 class AHorizonSteamExample : public AActor
 {
@@ -334,4 +334,4 @@ statistic update unlocked.
 
 ## simpleServer
 
-The simpleServer has no Steam Link in this version. All Steam calls complete with `NOT_SUPPORTED`.
+The simpleServer has no Steam Integration in this version. All Steam calls complete with `NOT_SUPPORTED`.
