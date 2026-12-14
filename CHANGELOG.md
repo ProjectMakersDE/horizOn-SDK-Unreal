@@ -1,3 +1,17 @@
+# [1.16.0](https://github.com/ProjectMakersDE/horizOn-SDK-Unreal/compare/v1.15.0...v1.16.0) (2026-12-14)
+
+
+### Bug Fixes
+
+* **docs:** call the Steam feature Steam Integration ([9250fa6](https://github.com/ProjectMakersDE/horizOn-SDK-Unreal/commit/9250fa6ce2a9b366ad36deb249927da3c910e529))
+* **steam:** describe linking Steam without the old feature name ([4cefca2](https://github.com/ProjectMakersDE/horizOn-SDK-Unreal/commit/4cefca22c97d1632834561da3e3fde584ca49a61))
+* **steam:** link by request type, merge only the new provider, guard stale link responses (TASK-1201) ([886fef5](https://github.com/ProjectMakersDE/horizOn-SDK-Unreal/commit/886fef57ac0fe8f33f980847e51e2be3e49981a5))
+
+
+### Features
+
+* **steam:** Steam Link sign in, linking, friend match and achievement names (TASK-1201) ([70fa10e](https://github.com/ProjectMakersDE/horizOn-SDK-Unreal/commit/70fa10ed8fb6b441d3afd19b42fd4bf39cbb31f8))
+
 # [1.15.0](https://github.com/ProjectMakersDE/horizOn-SDK-Unreal/compare/v1.14.0...v1.15.0) (2026-12-01)
 
 
