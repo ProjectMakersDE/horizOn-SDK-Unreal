@@ -1,6 +1,7 @@
 // Copyright (c) 2026 ProjectMakers. Licensed under the MIT License.
 #pragma once
 #include "CoreMinimal.h"
+#include "Models/HorizonSteam.h"
 #include "HorizonStatistics.generated.h"
 
 class FJsonObject;
@@ -92,6 +93,9 @@ struct HORIZONSDK_API FHorizonStatisticsSnapshot
 	bool bReplayed = false;
 	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Statistics")
 	TArray<FString> NewlyUnlocked;
+	/** Steam API names of the NewlyUnlocked achievements that have one, in that order. Pass each to ISteamUserStats::SetAchievement. */
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Statistics")
+	TArray<FString> NewlyUnlockedSteamApiNames;
 	bool bDefinitionsIncluded = false;
 	bool bValid = false;
 	static FHorizonStatisticsSnapshot FromJson(const TSharedPtr<FJsonObject>& Json);

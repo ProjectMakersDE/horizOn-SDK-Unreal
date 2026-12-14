@@ -17,6 +17,11 @@ bool UHorizonBlueprintLibrary::GetInboxFreeText(const FHorizonInboxEntry& Entry,
 bool UHorizonBlueprintLibrary::CanClaimInboxEntry(const FHorizonInboxEntry& Entry)
 { return Entry.CanClaim(); }
 
+FString UHorizonBlueprintLibrary::GetSteamTicketIdentity()
+{
+	return FString(HORIZON_STEAM_TICKET_IDENTITY);
+}
+
 UHorizonSubsystem* UHorizonBlueprintLibrary::GetHorizonSubsystem(const UObject* WorldContextObject)
 {
 	if (!WorldContextObject)

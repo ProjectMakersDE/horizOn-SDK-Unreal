@@ -85,5 +85,29 @@ struct HORIZONSDK_API FHorizonFriendLookup
     static bool IsPlayerQuery(const FString& Value);
     static FString FriendCodeFor(const FString& UserId);
 };
+/** One Steam friend of the request who plays this game. */
+USTRUCT(BlueprintType)
+struct HORIZONSDK_API FHorizonSteamFriendMatch
+{
+    GENERATED_BODY()
+    UPROPERTY(BlueprintReadOnly,Category="horizOn|Friends|Steam") FString SteamId;
+    UPROPERTY(BlueprintReadOnly,Category="horizOn|Friends|Steam") FString UserId;
+    UPROPERTY(BlueprintReadOnly,Category="horizOn|Friends|Steam") FHorizonFriendDisplay Display;
+    /** FRIEND, REQUEST_SENT, INCOMING, LIMIT_REACHED, BLOCKED_OR_UNAVAILABLE or NONE (auto friends off). */
+    UPROPERTY(BlueprintReadOnly,Category="horizOn|Friends|Steam") FString State;
+};
+USTRUCT(BlueprintType)
+struct HORIZONSDK_API FHorizonSteamFriendsMatch
+{
+    GENERATED_BODY()
+    UPROPERTY(BlueprintReadOnly,Category="horizOn|Friends|Steam") bool bPresent=false;
+    UPROPERTY(BlueprintReadOnly,Category="horizOn|Friends|Steam") TArray<FHorizonSteamFriendMatch> Matches;
+    UPROPERTY(BlueprintReadOnly,Category="horizOn|Friends|Steam") bool bAutoFriends=false;
+    UPROPERTY(BlueprintReadOnly,Category="horizOn|Friends|Steam") int64 FriendsRevision=0;
+    /** Set with code RATE_LIMITED: seconds until the next match is allowed. 0 otherwise. */
+    UPROPERTY(BlueprintReadOnly,Category="horizOn|Friends|Steam") int32 RetryAfterSeconds=0;
+    static bool TryFromJson(const TSharedPtr<FJsonObject>& Json,FHorizonSteamFriendsMatch& Out);
+};
 DECLARE_DELEGATE_FourParams(FOnFriendsComplete,bool,const FHorizonFriendsSnapshot&,const FString&,const FString&);
 DECLARE_DELEGATE_FourParams(FOnFriendLookupComplete,bool,const FHorizonFriendLookup&,const FString&,const FString&);
+DECLARE_DELEGATE_FourParams(FOnSteamFriendsMatchComplete,bool,const FHorizonSteamFriendsMatch&,const FString&,const FString&);

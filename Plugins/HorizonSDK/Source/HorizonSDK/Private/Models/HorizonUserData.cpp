@@ -15,6 +15,7 @@ void FHorizonUserData::Clear()
     bIsAnonymous = false;
     AppleUserId.Empty();
     bIsPrivateRelayEmail = false;
+    SteamId.Empty();
 }
 
 void FHorizonUserData::UpdateFromAuthResponse(const TSharedPtr<FJsonObject>& JsonObject)
@@ -37,14 +38,9 @@ void FHorizonUserData::UpdateFromAuthResponse(const TSharedPtr<FJsonObject>& Jso
     }
 
     // Apple-specific fields (non-breaking — default to empty/false for non-Apple users)
-    if (JsonObject->HasField(TEXT("appleUserId")))
-    {
-        AppleUserId = JsonObject->GetStringField(TEXT("appleUserId"));
-    }
-    else
-    {
-        AppleUserId.Empty();
-    }
+    // Sign in responses send null for missing providers, TryGetStringField leaves the value empty then.
+    AppleUserId.Empty();
+    JsonObject->TryGetStringField(TEXT("appleUserId"), AppleUserId);
 
     if (JsonObject->HasField(TEXT("isPrivateRelayEmail")))
     {
@@ -55,6 +51,9 @@ void FHorizonUserData::UpdateFromAuthResponse(const TSharedPtr<FJsonObject>& Jso
         bIsPrivateRelayEmail = false;
     }
 
+    SteamId.Empty();
+    JsonObject->TryGetStringField(TEXT("steamId"), SteamId);
+
     // Determine auth type from response
     if (bIsAnonymous)
     {
@@ -64,9 +63,13 @@ void FHorizonUserData::UpdateFromAuthResponse(const TSharedPtr<FJsonObject>& Jso
     {
         AuthType = EHorizonAuthType::Apple;
     }
-    else if (JsonObject->HasField(TEXT("googleId")) && !JsonObject->GetStringField(TEXT("googleId")).IsEmpty())
+    else if (FString GoogleId; JsonObject->TryGetStringField(TEXT("googleId"), GoogleId) && !GoogleId.IsEmpty())
     {
         AuthType = EHorizonAuthType::Google;
+    }
+    else if (!SteamId.IsEmpty())
+    {
+        AuthType = EHorizonAuthType::Steam;
     }
     else
     {

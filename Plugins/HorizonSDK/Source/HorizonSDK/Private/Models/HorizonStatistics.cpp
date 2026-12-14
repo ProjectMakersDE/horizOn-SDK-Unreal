@@ -91,5 +91,6 @@ FHorizonStatisticsSnapshot FHorizonStatisticsSnapshot::FromJson(const TSharedPtr
 		if (Unlocked->Type != EJson::Array) return Result;
 		for (const auto& Entry : Unlocked->AsArray()) { if (!Entry.IsValid() || Entry->Type != EJson::String) return Result; Result.NewlyUnlocked.Add(Entry->AsString()); }
 	}
+	if (!FHorizonSteamRules::ReadSteamApiNames(Json, Result.NewlyUnlockedSteamApiNames) || Result.NewlyUnlockedSteamApiNames.Num() > Result.NewlyUnlocked.Num()) return Result;
 	Result.bValid = true; return Result;
 }

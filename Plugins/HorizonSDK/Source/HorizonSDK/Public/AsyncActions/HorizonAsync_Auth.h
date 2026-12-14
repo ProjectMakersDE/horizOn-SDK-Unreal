@@ -4,10 +4,12 @@
 
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintAsyncActionBase.h"
+#include "Models/HorizonSteam.h"
 #include "HorizonAsync_Auth.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnAuthAsyncSuccess);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAuthAsyncFailure, const FString&, ErrorMessage);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnSteamAuthAsyncResult, const FHorizonSteamAuthResult&, Result, const FString&, Code, const FString&, Message);
 
 /**
  * Async Blueprint nodes for horizOn authentication.
@@ -99,4 +101,41 @@ private:
 	FString ParamAppleLastName;
 
 	void HandleAuthResult(bool bSuccess);
+};
+
+/**
+ * Async Blueprint nodes for Steam sign in and Steam linking. Pass a fresh Web API ticket requested with
+ * the identity of GetSteamTicketIdentity, as hex. OnFailure carries the code, for example
+ * INVALID_STEAM_TICKET, STEAM_NOT_OWNED, STEAM_UNAVAILABLE, PROVIDER_ALREADY_LINKED or NOT_SUPPORTED.
+ */
+UCLASS()
+class HORIZONSDK_API UHorizonAsync_SteamAuth : public UBlueprintAsyncActionBase
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(BlueprintAssignable)
+	FOnSteamAuthAsyncResult OnSuccess;
+
+	UPROPERTY(BlueprintAssignable)
+	FOnSteamAuthAsyncResult OnFailure;
+
+	/** Sign in with Steam, creating the user on the first start when bCreateIfMissing is set. */
+	UFUNCTION(BlueprintCallable, meta = (BlueprintInternalUseOnly = "true", WorldContext = "WorldContextObject", DisplayName = "Sign In Steam"), Category = "horizOn|Auth|Steam")
+	static UHorizonAsync_SteamAuth* SignInSteam(const UObject* WorldContextObject, const FString& TicketHex, const FString& DisplayName, bool bCreateIfMissing = true);
+
+	/** Link Steam to the signed-in user, guest or not, keeping the same user ID. */
+	UFUNCTION(BlueprintCallable, meta = (BlueprintInternalUseOnly = "true", WorldContext = "WorldContextObject", DisplayName = "Link Steam"), Category = "horizOn|Auth|Steam")
+	static UHorizonAsync_SteamAuth* LinkSteam(const UObject* WorldContextObject, const FString& TicketHex);
+
+	virtual void Activate() override;
+
+private:
+	TWeakObjectPtr<const UObject> WorldContext;
+	bool bLink = false;
+	bool bParamCreateIfMissing = true;
+	FString ParamTicketHex;
+	FString ParamDisplayName;
+
+	void HandleResult(bool bSuccess, const FHorizonSteamAuthResult& Result, const FString& Code, const FString& Message);
 };

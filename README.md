@@ -16,7 +16,7 @@ Official Unreal Engine SDK for **horizOn** Backend-as-a-Service by [ProjectMaker
 
 | Feature | Manager | Description |
 |---------|---------|-------------|
-| 🔐 **Authentication** | `UHorizonAuthManager` | Anonymous, email, Google, and Apple sign-up / sign-in with session caching |
+| 🔐 **Authentication** | `UHorizonAuthManager` | Anonymous, email, Google, Apple and Steam sign-up / sign-in with session caching, provider linking |
 | 🏆 **Leaderboards** | `UHorizonLeaderboardManager` | Submit scores, retrieve top entries, rank, and surrounding entries, weekly or monthly scoring periods with rank rewards |
 | ☁️ **Cloud Save** | `UHorizonCloudSaveManager` | Save and load player data in JSON or binary format |
 | 🔄 **Realtime** | `UHorizonRealtimeManager` | Optional Cloud invalidations for inbox, matches and chat; HTTP content reload |
@@ -148,11 +148,19 @@ Horizon->Auth->SignUpEmail(TEXT("user@example.com"), TEXT("password"), TEXT("Dis
 Horizon->Auth->SignInEmail(TEXT("user@example.com"), TEXT("password"),
     FOnAuthComplete::CreateLambda([](bool bSuccess) { }));
 
-// Upgrade a signed-in guest to email, Google or Apple, keeping the same user ID.
+// Link email, Google, Apple or Steam to the signed-in user, keeping the same user ID.
+// A guest becomes an account of that type. Any other user adds a provider it does not have yet.
 // Email sends a verification mail (bIsEmailVerified stays false until confirmed).
 Horizon->Auth->LinkEmail(TEXT("user@example.com"), TEXT("password"),
     FOnRequestComplete::CreateLambda([](bool bSuccess, const FString& Error) { }));
 // Horizon->Auth->LinkGoogle(Code, RedirectUri, ...); Horizon->Auth->LinkApple(IdentityToken, ...);
+
+// Steam sign in with a fresh Web API ticket for HORIZON_STEAM_TICKET_IDENTITY, as hex.
+// Creates the user on the first start. See Plugins/HorizonSDK/Docs/STEAM.md.
+Horizon->Auth->SignInSteam(TicketHex, PersonaName, true,
+    FOnSteamAuthComplete::CreateLambda([](bool bOk, const FHorizonSteamAuthResult& Result,
+        const FString& Code, const FString& Message) { /* Result.bCreated, Result.SteamId */ }));
+// Horizon->Auth->LinkSteam(TicketHex, ...) links Steam to the signed-in user.
 
 // Apple sign-in through the native iOS sheet
 Horizon->Auth->SignInWithApple(FOnAuthComplete::CreateLambda([](bool bSuccess)
@@ -426,6 +434,17 @@ Fresh achievements atomically grant rewards with the durable unlock. Compact pro
 Blueprints expose RequestAchievements, UnlockAchievement and DeliverAchievementRewards with typed result events. `GetCurrentAchievements()` returns the scoped materialized snapshot. Optional hosted realtime accepts `achievements:<userId>`; HTTP supplies content after invalidation/reconnect. REST also works on simpleServer, where realtime is NOT_SUPPORTED.
 
 `AHorizonAchievementsExample` requires an existing restored session. Load/Unlock/Deliver are explicit UI actions; RefreshAfterStatistics refreshes only after a matching successful non-replayed statistics snapshot with NewlyUnlocked. Retained delivery-key and Inbox claim helpers apply only to old accepted rewards and preserve their original identity. New unlocks grant atomically and create no claim. No signup, startup unlock, polling or automatic claim is introduced.
+
+### Steam Integration
+
+Steam sign in, Steam linking, Steam friend matching and Steam API names on achievements. The SDK
+takes no Steamworks dependency: the game passes in a Web API ticket and Steam IDs from its own Steam
+integration. `Horizon->Friends->MatchSteamFriends(SteamIds, Complete)` returns the Steam friends who
+play the game and reloads a cached friends snapshot when `FriendsRevision` is newer. Achievement
+definitions carry `SteamApiName`, unlock and statistic results add `NewlyUnlockedSteamApiNames`
+next to the unchanged `NewlyUnlocked` keys, and `Horizon->Achievements->GetUnlockedSteamApiNames()`
+supports a backfill after linking. Against a simpleServer every Steam call reports `NOT_SUPPORTED`.
+Codes, Blueprint nodes and a complete Steamworks example: [Docs/STEAM.md](Plugins/HorizonSDK/Docs/STEAM.md).
 
 ### Player Profile
 
@@ -1011,6 +1030,7 @@ Run `bash Tests/run_transport_test.sh` from the repository root. The standalone 
 
 - **[Quickstart Guide](https://horizon.pm/quickstart#unreal)** - Interactive setup
 - **[Plugin README](Plugins/HorizonSDK/README.md)** - Plugin-specific documentation
+- **[Steam Integration](Plugins/HorizonSDK/Docs/STEAM.md)** - Steam sign in, friends and achievements with a Steamworks example
 - **[horizOn Docs](https://horizon.pm/docs)** - Full API documentation
 
 ## Support

@@ -4,6 +4,7 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "GenericPlatform/GenericPlatformHttp.h"
+#include "Models/HorizonSteam.h"
 
 void UHorizonFriendsManager::Initialize(UHorizonHttpClient* Http,UHorizonAuthManager* Auth)
 { HttpClient=Http; AuthManager=Auth; ClearCache(); }
@@ -28,7 +29,7 @@ FString UHorizonFriendsManager::Begin(const FString& User)
     if (!FGuid::ParseExact(User,EGuidFormats::DigitsWithHyphens,Id)) return TEXT("INVALID_REQUEST");
     return bBusy?TEXT("REQUEST_IN_PROGRESS"):TEXT("");
 }
-void UHorizonFriendsManager::Call(const FString& User,const FString& Route,const TSharedPtr<FJsonObject>& Body,FOnHttpResponse Complete,bool Mutation)
+void UHorizonFriendsManager::Call(const FString& User,const FString& Route,const TSharedPtr<FJsonObject>& Body,FOnHttpResponse Complete,bool Mutation,bool Once)
 {
     const FString Failure=Begin(User);
     if (!Failure.IsEmpty()) { Complete.ExecuteIfBound(Error(Failure,Failure)); return; }
@@ -44,7 +45,8 @@ void UHorizonFriendsManager::Call(const FString& User,const FString& Route,const
         if (Response.StatusCode==401 || Response.StatusCode==403) Self->ClearCache();
         Complete.ExecuteIfBound(Response);
     });
-    if (Body) HttpClient->PostJson(Body.ToSharedRef(),Route,true,Callback); else HttpClient->Get(Route,true,Callback);
+    if (Body && Once) HttpClient->JsonOnce(Body.ToSharedRef(),Route,false,true,Callback);
+    else if (Body) HttpClient->PostJson(Body.ToSharedRef(),Route,true,Callback); else HttpClient->Get(Route,true,Callback);
 }
 
 bool UHorizonFriendsManager::Adopt(const FString& User,const FHorizonFriendsSnapshot& S)
@@ -123,3 +125,46 @@ void UHorizonFriendsManager::BlockFriendPlayer(const FString& User,const FString
 { BlockPlayer(User,Target,Expected,FOnFriendsComplete::CreateWeakLambda(this,[this](bool Ok,const FHorizonFriendsSnapshot& S,const FString& Code,const FString& Message) { OnFriendsResult.Broadcast(Ok,S,Code,Message); })); }
 void UHorizonFriendsManager::UnblockFriendPlayer(const FString& User,const FString& Target,int64 Expected)
 { UnblockPlayer(User,Target,Expected,FOnFriendsComplete::CreateWeakLambda(this,[this](bool Ok,const FHorizonFriendsSnapshot& S,const FString& Code,const FString& Message) { OnFriendsResult.Broadcast(Ok,S,Code,Message); })); }
+void UHorizonFriendsManager::MatchSteamFriends(const TArray<FString>& SteamIds,FOnSteamFriendsMatchComplete Complete)
+{
+    TArray<TSharedPtr<FJsonValue>> Ids; TSet<FString> Seen;
+    for (const auto& Id:SteamIds)
+    {
+        if (!FHorizonSteamRules::IsSteamId(Id)) { Complete.ExecuteIfBound(false,{},TEXT("INVALID_REQUEST"),TEXT("Steam IDs must be 17 digit strings")); return; }
+        if (!Seen.Contains(Id)) { Seen.Add(Id); Ids.Add(MakeShared<FJsonValueString>(Id)); }
+    }
+    if (Ids.IsEmpty() || Ids.Num()>2000) { Complete.ExecuteIfBound(false,{},TEXT("INVALID_REQUEST"),TEXT("Send 1 to 2000 Steam IDs")); return; }
+    const FString User=AuthManager?AuthManager->GetCurrentUser().UserId:FString();
+    auto Body=MakeShared<FJsonObject>(); Body->SetStringField(TEXT("userId"),User); Body->SetArrayField(TEXT("steamIds"),Ids);
+    // One match per 10 minutes: a resent request after a lost response would only hit RATE_LIMITED.
+    Call(User,TEXT("/api/v1/app/steam/friends/match"),Body,FOnHttpResponse::CreateWeakLambda(this,[this,User,Complete](const FHorizonNetworkResponse& Response)
+    {
+        if (!Response.bSuccess)
+        {
+            FHorizonSteamFriendsMatch R; FString Code=Response.GetErrorCodeString();
+            if (Response.StatusCode==501 || (Response.StatusCode==404 && (Response.ServerErrorCode.IsEmpty() || Response.ServerErrorCode==TEXT("NOT_FOUND")))) Code=TEXT("NOT_SUPPORTED");
+            if (Response.StatusCode==429)
+            {
+                int32 Seconds=0;
+                if (!Response.JsonData.IsValid() || !Response.JsonData->TryGetNumberField(TEXT("retryAfterSeconds"),Seconds)) Seconds=FCString::Atoi(*Response.GetHeader(TEXT("Retry-After")));
+                R.RetryAfterSeconds=FMath::Max(0,Seconds);
+            }
+            Complete.ExecuteIfBound(false,R,Code,Response.ErrorMessage); return;
+        }
+        FHorizonSteamFriendsMatch R;
+        if (!FHorizonSteamFriendsMatch::TryFromJson(Response.JsonData,R)) { Complete.ExecuteIfBound(false,{},TEXT("INVALID_RESPONSE"),TEXT("Invalid Steam friends match")); return; }
+        // Refresh only a snapshot the game already holds. Without one the next GetFriends reads the new state.
+        if ((Current.bPresent || Revision>=0) && R.FriendsRevision>Revision)
+        {
+            GetFriends(User,FOnFriendsComplete::CreateWeakLambda(this,[this,R,Complete](bool Ok,const FHorizonFriendsSnapshot& S,const FString& Code,const FString& Message)
+            {
+                OnFriendsResult.Broadcast(Ok,S,Code,Message);
+                Complete.ExecuteIfBound(true,R,TEXT(""),TEXT(""));
+            }));
+            return;
+        }
+        Complete.ExecuteIfBound(true,R,TEXT(""),TEXT(""));
+    }),true,true);
+}
+void UHorizonFriendsManager::RequestSteamFriendsMatch(const TArray<FString>& SteamIds)
+{ MatchSteamFriends(SteamIds,FOnSteamFriendsMatchComplete::CreateWeakLambda(this,[this](bool Ok,const FHorizonSteamFriendsMatch& R,const FString& Code,const FString& Message) { OnSteamFriendsMatchResult.Broadcast(Ok,R,Code,Message); })); }

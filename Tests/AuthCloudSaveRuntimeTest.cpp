@@ -183,7 +183,15 @@ struct FHorizonNetworkResponse
     TSharedPtr<FJsonObject> JsonData = MakeShared<FJsonObject>();
     TArray<uint8> BinaryData;
     TArray<FString> Headers;
+    FString ServerErrorCode;
     FString GetHeader(const FString& Name) const;
+    // Mirrors FHorizonNetworkResponse::GetErrorCodeString for the statuses used below.
+    FString GetErrorCodeString() const
+    {
+        if (bSuccess) return FString();
+        if (!ServerErrorCode.IsEmpty()) return ServerErrorCode;
+        return StatusCode == 429 ? FString("RATE_LIMITED") : StatusCode == 0 ? FString("CONNECTION_FAILED") : FString("UNKNOWN");
+    }
 };
 enum class EHorizonCloudSaveWriteStatus { Saved, Conflict, Failed };
 struct FHorizonCloudSaveSnapshot
@@ -207,6 +215,7 @@ template <typename... Args> struct Delegate
 {
     std::function<void(Args...)> Function;
     void ExecuteIfBound(Args... Values) const { if (Function) Function(Values...); }
+    bool IsBound() const { return bool(Function); }
     template <typename F> static Delegate CreateLambda(F Function) { return {Function}; }
     template <typename T, typename Extra>
     static Delegate CreateUObject(T* Object, void (T::*Method)(Args..., Extra), Extra Value)
@@ -226,12 +235,13 @@ struct FHorizonNewsEntry
 using FOnNewsComplete = Delegate<bool, const TArray<FHorizonNewsEntry>&>;
 struct FGuid { static FGuid NewGuid() { return {}; } FString ToString(int) const { return "client-generated-token"; } };
 struct EGuidFormats { static constexpr int DigitsLower = 0; };
-enum class EHorizonAuthType { Anonymous, Email, Google, Apple };
+enum class EHorizonAuthType { Anonymous, Email, Google, Apple, Steam };
 struct FHorizonUserData
 {
-    FString UserId, AccessToken, AnonymousToken, DisplayName, Email, AppleUserId;
+    FString UserId, AccessToken, AnonymousToken, DisplayName, Email, AppleUserId, SteamId;
     bool bIsAnonymous = false, bIsEmailVerified = false, bIsPrivateRelayEmail = false;
     EHorizonAuthType AuthType = EHorizonAuthType::Anonymous;
+    bool IsValid() const { return !UserId.IsEmpty() && !AccessToken.IsEmpty(); }
     void UpdateFromAuthResponse(const TSharedPtr<FJsonObject>& JsonObject);
 };
 struct FOnAnonymousIdentityIssued
@@ -240,6 +250,9 @@ struct FOnAnonymousIdentityIssued
     bool IsBound() const { return bool(Function); }
     bool Execute(const FString& P,const FHorizonUserData& U) const { return Function(P,U); }
 };
+struct FHorizonSteamAuthResult { bool bCreated = false; FString SteamId; };
+using FOnSteamAuthComplete = Delegate<bool, const FHorizonSteamAuthResult&, const FString&, const FString&>;
+struct FHorizonSteamRules { static bool IsTicketHex(const FString& Value); };
 struct UHorizonSessionSave
 {
     FString CachedUserId, CachedAccessToken, CachedAnonymousToken, CachedDisplayName;
@@ -257,11 +270,21 @@ struct UHorizonHttpClient
     std::map<FString, FString> LastHeaders;
     FString GetApiKey() const { return ApiKey; }
     FString GetActiveHost() const { return ActiveHost; }
-    uint64 GetRequestContextEpoch() const { return 0; }
-    void SetSessionToken(const FString& Value) { SessionToken = Value; }
-    void ClearSessionToken() { SessionToken.Empty(); }
+    // Like the real client: every session token change starts a new request context.
+    uint64 Epoch = 0;
+    uint64 GetRequestContextEpoch() const { return Epoch; }
+    void SetSessionToken(const FString& Value) { if (SessionToken != Value) ++Epoch; SessionToken = Value; }
+    void ClearSessionToken() { SetSessionToken(""); }
+    // Deferred responses arrive only when the test flushes them, after it changed the session.
+    bool Defer = false;
+    std::vector<std::function<void()>> Pending;
     void Send(const Request& Request, FOnHttpResponse Callback)
-    { Requests.push_back(Request); Callback.ExecuteIfBound(Server(Request)); }
+    {
+        Requests.push_back(Request);
+        const FHorizonNetworkResponse Response = Server(Request);
+        if (Defer) Pending.push_back([Callback, Response] { Callback.ExecuteIfBound(Response); });
+        else Callback.ExecuteIfBound(Response);
+    }
     void PostJson(const TSharedRef<FJsonObject>& Body, const FString& Endpoint, bool Session, FOnHttpResponse Callback,
                   const TMap<FString, FString>& ExtraHeaders = TMap<FString, FString>());
     void PostJsonForBinary(const TSharedRef<FJsonObject>& Body, const FString& Endpoint, bool Session, FOnHttpResponse Callback);
@@ -283,6 +306,8 @@ struct UHorizonHttpClient
     { Send({"GET", Endpoint, MakeShared<FJsonObject>(), Session}, Callback); }
     void Get(const FString& Endpoint, bool Session, FOnHttpResponse Callback)
     { Send({"GET", Endpoint, MakeShared<FJsonObject>(), Session}, Callback); }
+    void JsonOnce(const TSharedRef<FJsonObject>& Body, const FString& Endpoint, bool bPut, bool Session, FOnHttpResponse Callback)
+    { Send({bPut ? "PUT" : "POST", Endpoint, Body, Session, "application/json", "", false}, Callback); }
 };
 struct UHorizonAuthManager
 {
@@ -298,6 +323,12 @@ struct UHorizonAuthManager
     void HandleAuthResponse(const FHorizonNetworkResponse&, FOnAuthComplete);
     void CacheSession();
     void CheckAuth(FOnAuthComplete Callback);
+    void SignInSteam(const FString&, const FString&, bool, FOnSteamAuthComplete);
+    void LinkEmail(const FString&, const FString&, FOnRequestComplete);
+    void LinkGoogle(const FString&, const FString&, FOnRequestComplete);
+    void LinkApple(const FString&, FOnRequestComplete);
+    void LinkSteam(const FString&, FOnSteamAuthComplete);
+    void LinkAccount(TSharedRef<FJsonObject>, FOnRequestComplete, FOnSteamAuthComplete = FOnSteamAuthComplete());
     void ClearSession() { CurrentUser = {}; HttpClient->ClearSessionToken(); }
 };
 struct UHorizonCloudSaveManager
@@ -742,7 +773,187 @@ int main()
         News.LoadNews(10, "EN", false, OnNews);
         Require(!NewsSuccess && NewsEntries.empty() && NewsCompletions == 7,
                 "failed News response must complete once without returning cached entries");
-        std::cout << "Unreal production anonymous auth, Cloud Save and News manager methods passed\n";
+        // Steam sign in (TASK-1201). Contract: docs/features/steam-integration/API-ENDPOINTS.md, pinned 2026-12-13.
+        auto SteamUserModel = MakeShared<FJsonObject>();
+        SteamUserModel->SetStringField("userId", "steam-user");
+        SteamUserModel->SetStringField("username", "Persona");
+        SteamUserModel->SetStringField("steamId", "76561198000000001");
+        Model.UpdateFromAuthResponse(SteamUserModel);
+        Require(Model.AuthType == EHorizonAuthType::Steam && Model.SteamId == "76561198000000001" && Model.AppleUserId.IsEmpty(),
+                "steamId must map to the Steam auth type");
+        {
+            UHorizonHttpClient SteamHttp;
+            UHorizonAuthManager SteamAuth{&SteamHttp};
+            FHorizonNetworkResponse SteamResponse;
+            SteamHttp.Server = [&](const UHorizonHttpClient::Request&) { return SteamResponse; };
+            bool Ok = false; FHorizonSteamAuthResult Result; FString Code; int Calls = 0;
+            const auto OnSteam = FOnSteamAuthComplete::CreateLambda(
+                [&](bool Success, const FHorizonSteamAuthResult& R, const FString& C, const FString&) { Ok = Success; Result = R; Code = C; ++Calls; });
+
+            SteamAuth.SignInSteam("not-hex", "", true, OnSteam);
+            Require(!Ok && Code == "INVALID_REQUEST" && SteamHttp.Requests.empty() && Calls == 1, "malformed ticket must fail locally");
+
+            SteamResponse.JsonData->SetStringField("userId", "steam-user");
+            SteamResponse.JsonData->SetStringField("username", "Persona");
+            SteamResponse.JsonData->SetStringField("accessToken", "steam-session");
+            SteamResponse.JsonData->SetStringField("authStatus", "AUTHENTICATED");
+            SteamResponse.JsonData->SetStringField("steamId", "76561198000000001");
+            SteamResponse.JsonData->SetBoolField("created", true);
+            SteamAuth.SignInSteam("14000000A1b2", "Persona", true, OnSteam);
+            const auto& Sent = SteamHttp.Requests.back();
+            Require(Sent.Endpoint == "api/v1/app/user-management/signin" && Sent.Method == "POST" && !Sent.RetryAllowed && !Sent.UseSession,
+                    "Steam sign in must be one unauthenticated POST without retry");
+            bool Create = false; Sent.Body->TryGetBoolField("createIfMissing", Create);
+            Require(Sent.Body->GetStringField("type") == "STEAM" && Sent.Body->GetStringField("steamTicket") == "14000000A1b2" &&
+                    Create && Sent.Body->GetStringField("displayName") == "Persona", "Steam sign in body changed");
+            Require(Ok && Code.IsEmpty() && Result.bCreated && Result.SteamId == "76561198000000001", "Steam sign in result changed");
+            Require(SteamAuth.CurrentUser.AuthType == EHorizonAuthType::Steam && !SteamAuth.CurrentUser.bIsAnonymous &&
+                    SteamHttp.SessionToken == "steam-session" && SteamAuth.OnUserSignedIn.Count == 1, "Steam session not adopted");
+
+            SteamAuth.SignInSteam("ab", "", false, OnSteam);
+            bool CreateOff = true; SteamHttp.Requests.back().Body->TryGetBoolField("createIfMissing", CreateOff);
+            Require(!CreateOff && !SteamHttp.Requests.back().Body->HasField("displayName"), "createIfMissing false and empty name");
+
+            const auto Failure = [&](int Status, const FString& AuthStatus, const FString& ServerCode)
+            {
+                SteamResponse = FHorizonNetworkResponse();
+                SteamResponse.bSuccess = false; SteamResponse.StatusCode = Status; SteamResponse.ServerErrorCode = ServerCode;
+                if (!AuthStatus.IsEmpty()) SteamResponse.JsonData->SetStringField("authStatus", AuthStatus);
+                Ok = true; SteamAuth.SignInSteam("ab", "", true, OnSteam);
+            };
+            for (const char* Status : {"INVALID_STEAM_TICKET", "STEAM_NOT_CONFIGURED", "STEAM_NOT_OWNED", "STEAM_UNAVAILABLE", "USER_NOT_FOUND", "USER_ALREADY_EXISTS"})
+            {
+                Failure(Status == FString("STEAM_UNAVAILABLE") ? 503 : Status == FString("USER_ALREADY_EXISTS") ? 409 : 401, Status, "");
+                Require(!Ok && Code == Status && Result.SteamId.IsEmpty(), "Steam authStatus must be the result code");
+            }
+            Failure(400, "", "BAD_REQUEST");
+            Require(!Ok && Code == "NOT_SUPPORTED", "simpleServer unknown sign in type must surface NOT_SUPPORTED");
+            Failure(501, "", "NOT_SUPPORTED");
+            Require(!Ok && Code == "NOT_SUPPORTED", "Cloud-only answer passes through");
+            Failure(429, "", "");
+            Require(!Ok && Code == "RATE_LIMITED", "global rate limit keeps its code");
+            SteamResponse = FHorizonNetworkResponse();
+            SteamResponse.JsonData->SetStringField("authStatus", "AUTHENTICATED");
+            Ok = true; SteamAuth.SignInSteam("ab", "", true, OnSteam);
+            Require(!Ok && Code == "INVALID_RESPONSE", "a success without session must not sign in");
+        }
+        {
+            // Steam sign in after a guest drops the guest recovery token from memory and cache.
+            UHorizonHttpClient SteamHttp;
+            UHorizonAuthManager SteamAuth{&SteamHttp};
+            SteamAuth.CurrentUser.UserId = "guest-user"; SteamAuth.CurrentUser.AccessToken = "guest-session";
+            SteamAuth.CurrentUser.AnonymousToken = "guest-recovery-token"; SteamAuth.CurrentUser.bIsAnonymous = true;
+            SteamHttp.Server = [&](const UHorizonHttpClient::Request&) {
+                FHorizonNetworkResponse Response;
+                Response.JsonData->SetStringField("userId", "steam-user");
+                Response.JsonData->SetStringField("username", "Persona");
+                Response.JsonData->SetStringField("accessToken", "steam-session");
+                Response.JsonData->SetStringField("authStatus", "AUTHENTICATED");
+                Response.JsonData->SetStringField("steamId", "76561198000000001");
+                return Response;
+            };
+            bool Ok = false;
+            SteamAuth.SignInSteam("ab", "", true, FOnSteamAuthComplete::CreateLambda(
+                [&](bool Success, const FHorizonSteamAuthResult&, const FString&, const FString&) { Ok = Success; }));
+            Require(Ok && SteamAuth.CurrentUser.AnonymousToken.IsEmpty() && UHorizonSessionSave::Stored->CachedAnonymousToken.IsEmpty() &&
+                    UHorizonSessionSave::Stored->CachedUserId == "steam-user", "Steam sign in must not keep the previous guest token");
+        }
+        {
+            // Account linking (TASK-1201 review): transport by request type, merge per provider, stale responses dropped.
+            UHorizonHttpClient LinkHttp;
+            UHorizonAuthManager LinkAuth{&LinkHttp};
+            FHorizonNetworkResponse LinkResponse;
+            LinkHttp.Server = [&](const UHorizonHttpClient::Request& Request) {
+                Require(Request.Endpoint == "api/v1/app/user-management/link" && !Request.UseSession, "link endpoint changed");
+                return LinkResponse;
+            };
+            bool Ok = false; FString Code; FHorizonSteamAuthResult Result; int Calls = 0;
+            const auto OnSteam = FOnSteamAuthComplete::CreateLambda(
+                [&](bool Success, const FHorizonSteamAuthResult& R, const FString& C, const FString&) { Ok = Success; Result = R; Code = C; ++Calls; });
+            const auto OnLink = FOnRequestComplete::CreateLambda([&](bool Success, const FString&) { Ok = Success; ++Calls; });
+            const auto AppleUser = [&] {
+                LinkAuth.CurrentUser = FHorizonUserData();
+                LinkAuth.CurrentUser.UserId = "apple-user"; LinkAuth.CurrentUser.AccessToken = "apple-session";
+                LinkAuth.CurrentUser.AuthType = EHorizonAuthType::Apple; LinkAuth.CurrentUser.AppleUserId = "apple-sub";
+                LinkAuth.CurrentUser.Email = "relay@privaterelay.example.invalid";
+                LinkAuth.CurrentUser.bIsPrivateRelayEmail = true; LinkAuth.CurrentUser.bIsEmailVerified = true;
+                LinkHttp.SetSessionToken("apple-session");
+            };
+            const auto ProviderResponse = [&](const FString& Email) {
+                LinkResponse = FHorizonNetworkResponse();
+                LinkResponse.JsonData->SetStringField("userId", "apple-user");
+                LinkResponse.JsonData->SetStringField("email", Email);
+                LinkResponse.JsonData->SetBoolField("isVerified", false);
+                LinkResponse.JsonData->SetBoolField("isPrivateRelayEmail", false);
+                LinkResponse.JsonData->SetStringField("steamId", "76561198000000002");
+                LinkResponse.JsonData->SetStringField("authStatus", "AUTHENTICATED");
+            };
+
+            // Linking Steam to a non guest: only the Steam ID changes, one attempt.
+            AppleUser(); ProviderResponse("steam-provider@example.invalid");
+            LinkAuth.LinkSteam("ab", OnSteam);
+            const auto& User = LinkAuth.CurrentUser;
+            Require(!LinkHttp.Requests.back().RetryAllowed && LinkHttp.Requests.back().Body->GetStringField("type") == "STEAM",
+                    "Linking Steam must be sent once");
+            Require(Ok && Result.SteamId == "76561198000000002" && User.SteamId == "76561198000000002", "Linking Steam result changed");
+            Require(User.Email == "relay@privaterelay.example.invalid" && User.bIsPrivateRelayEmail && User.bIsEmailVerified &&
+                    User.AuthType == EHorizonAuthType::Apple && User.AppleUserId == "apple-sub",
+                    "linking Steam to a non guest must keep email, verification, relay flag and sign in method");
+
+            // Non guest Google link: email and flags stay.
+            AppleUser(); ProviderResponse("google-provider@example.invalid");
+            LinkAuth.LinkGoogle("code", "https://redirect.invalid", OnLink);
+            Require(Ok && LinkHttp.Requests.back().RetryAllowed && User.Email == "relay@privaterelay.example.invalid" &&
+                    User.bIsPrivateRelayEmail && User.bIsEmailVerified && User.SteamId.IsEmpty() && User.AuthType == EHorizonAuthType::Apple,
+                    "a non guest Google link must not touch email, verification or other providers");
+
+            // Non guest email link: email and verification change, the sign in method stays.
+            AppleUser(); ProviderResponse("linked@example.invalid");
+            LinkAuth.LinkEmail("linked@example.invalid", "password-892", OnLink);
+            Require(Ok && User.Email == "linked@example.invalid" && !User.bIsEmailVerified && !User.bIsPrivateRelayEmail &&
+                    User.AuthType == EHorizonAuthType::Apple && User.SteamId.IsEmpty(), "a non guest email link changed the wrong fields");
+
+            // Guest conversion through LinkAccount without a Steam callback still uses one attempt and becomes Steam.
+            LinkAuth.CurrentUser = FHorizonUserData();
+            LinkAuth.CurrentUser.UserId = "guest-user"; LinkAuth.CurrentUser.AccessToken = "guest-session";
+            LinkAuth.CurrentUser.bIsAnonymous = true; LinkAuth.CurrentUser.AnonymousToken = "guest-recovery-token";
+            LinkHttp.SetSessionToken("guest-session");
+            ProviderResponse("");
+            LinkResponse.JsonData->Strings.erase("email");
+            auto SteamBody = MakeShared<FJsonObject>();
+            SteamBody->SetStringField("type", "STEAM"); SteamBody->SetStringField("steamTicket", "ab");
+            LinkAuth.LinkAccount(SteamBody, OnLink);
+            Require(Ok && !LinkHttp.Requests.back().RetryAllowed, "linking Steam must be sent once whichever callback is bound");
+            Require(User.AuthType == EHorizonAuthType::Steam && !User.bIsAnonymous && User.AnonymousToken.IsEmpty() &&
+                    User.SteamId == "76561198000000002", "guest conversion to Steam changed");
+
+            // A response for a session that changed meanwhile is dropped.
+            AppleUser(); ProviderResponse("steam-provider@example.invalid");
+            LinkHttp.Defer = true;
+            LinkAuth.LinkSteam("ab", OnSteam);
+            LinkAuth.CurrentUser = FHorizonUserData();
+            LinkAuth.CurrentUser.UserId = "other-user"; LinkAuth.CurrentUser.AccessToken = "other-session";
+            LinkAuth.CurrentUser.Email = "other@example.invalid"; LinkAuth.CurrentUser.AuthType = EHorizonAuthType::Email;
+            LinkHttp.SetSessionToken("other-session");
+            UHorizonSessionSave::Stored->CachedUserId = "other-user";
+            Calls = 0; Ok = true;
+            for (auto& Flush : LinkHttp.Pending) Flush();
+            LinkHttp.Pending.clear();
+            Require(Calls == 1 && !Ok && Code == "SESSION_CHANGED", "a stale link response must fail with SESSION_CHANGED");
+            Require(User.UserId == "other-user" && User.SteamId.IsEmpty() && User.Email == "other@example.invalid" &&
+                    UHorizonSessionSave::Stored->CachedUserId == "other-user", "a stale link response changed another session");
+
+            // Same user, but signed out and in again: the new session is a new context.
+            AppleUser(); ProviderResponse("steam-provider@example.invalid");
+            LinkAuth.LinkSteam("ab", OnSteam);
+            LinkHttp.SetSessionToken(""); LinkHttp.SetSessionToken("apple-session");
+            Calls = 0; Ok = true;
+            for (auto& Flush : LinkHttp.Pending) Flush();
+            LinkHttp.Pending.clear();
+            Require(Calls == 1 && !Ok && Code == "SESSION_CHANGED" && User.SteamId.IsEmpty(), "a link across a session change must be dropped");
+            LinkHttp.Defer = false;
+        }
+        std::cout << "Unreal production anonymous auth, Steam sign in, account linking, Cloud Save and News manager methods passed\n";
     }
     catch (const std::exception& Error)
     { std::cerr << Error.what() << '\n'; return 1; }
