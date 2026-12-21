@@ -116,17 +116,17 @@ public:
 
 	/**
 	 * Reward of the previous period for the signed-in player (TASK-1168): NONE, PENDING
-	 * (FinalAt), AVAILABLE (ClaimableUntil) or CLAIMED (ClaimedAt). Needs the player session.
+	 * (FinalAt), AVAILABLE (ClaimableUntil) or CLAIMED (ClaimedAt). Needs the player session. Set bCommunity for the separate contributor bonus.
 	 */
-	void GetReward(const FString& BoardKey, FOnLeaderboardRewardComplete OnComplete);
+	void GetReward(const FString& BoardKey, FOnLeaderboardRewardComplete OnComplete, bool bCommunity = false);
 
 	/**
-	 * Claims the reward of the previous period (TASK-1168). Sends only the user id: the server
+	 * Claims the previous rank reward or, with bCommunity, the separate contributor bonus. Sends only the user id: the server
 	 * decides rank and amounts. A repeat claim succeeds with bAlreadyClaimed = true and credits
 	 * nothing, so resending after an unclear result is safe. The returned balances are adopted
 	 * by the PlayerValues manager. Unclaimed rewards expire when the following period ends.
 	 */
-	void ClaimReward(const FString& BoardKey, FOnLeaderboardRewardClaimComplete OnComplete);
+	void ClaimReward(const FString& BoardKey, FOnLeaderboardRewardClaimComplete OnComplete, bool bCommunity = false);
 
 	/**
 	 * True when a failed ClaimReward may succeed if sent again: REWARD_CONFLICT, RATE_LIMITED,

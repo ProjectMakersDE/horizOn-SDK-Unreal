@@ -55,5 +55,11 @@ struct HORIZONSDK_API FHorizonLeaderboardBoard
 	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Leaderboard")
 	FString UpdatedAt;
 
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Leaderboard")
+	FString ScoreMode = TEXT("BEST");
+
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Leaderboard")
+	FHorizonLeaderboardPeriodResult PreviousResult;
+
 	static FHorizonLeaderboardBoard FromJson(const TSharedPtr<FJsonObject>& JsonObject);
 };

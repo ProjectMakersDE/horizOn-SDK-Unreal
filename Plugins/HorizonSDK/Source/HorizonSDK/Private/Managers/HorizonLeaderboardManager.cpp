@@ -302,12 +302,12 @@ void UHorizonLeaderboardManager::GetRankForPeriod(const FString& BoardKey, EHori
 // Rewards of the previous period (TASK-1168)
 // ============================================================
 
-void UHorizonLeaderboardManager::GetReward(const FString& BoardKey, FOnLeaderboardRewardComplete OnComplete)
+void UHorizonLeaderboardManager::GetReward(const FString& BoardKey, FOnLeaderboardRewardComplete OnComplete, bool bCommunity)
 {
 	const FString UserId = AuthManager ? AuthManager->GetCurrentUser().UserId : FString();
 	const FString SessionToken = HttpClient ? HttpClient->GetSessionToken() : FString();
 	const HorizonTransportContract::FLeaderboardRequestPlan Plan = HorizonTransportContract::BuildLeaderboardRewardStatusPlan(
-		TCHAR_TO_UTF8(*UserId), TCHAR_TO_UTF8(*SessionToken), TCHAR_TO_UTF8(*BoardKey));
+		TCHAR_TO_UTF8(*UserId), TCHAR_TO_UTF8(*SessionToken), TCHAR_TO_UTF8(*BoardKey), bCommunity);
 	if (!HttpClient || !Plan.bShouldSend)
 	{
 		LastErrorCode = Plan.ErrorCode.empty() ? FString(TEXT("SESSION_REQUIRED")) : FString(UTF8_TO_TCHAR(Plan.ErrorCode.c_str()));
@@ -349,12 +349,12 @@ void UHorizonLeaderboardManager::GetReward(const FString& BoardKey, FOnLeaderboa
 		));
 }
 
-void UHorizonLeaderboardManager::ClaimReward(const FString& BoardKey, FOnLeaderboardRewardClaimComplete OnComplete)
+void UHorizonLeaderboardManager::ClaimReward(const FString& BoardKey, FOnLeaderboardRewardClaimComplete OnComplete, bool bCommunity)
 {
 	const FString UserId = AuthManager ? AuthManager->GetCurrentUser().UserId : FString();
 	const FString SessionToken = HttpClient ? HttpClient->GetSessionToken() : FString();
 	const HorizonTransportContract::FLeaderboardRequestPlan Plan = HorizonTransportContract::BuildLeaderboardRewardClaimPlan(
-		TCHAR_TO_UTF8(*UserId), TCHAR_TO_UTF8(*SessionToken), TCHAR_TO_UTF8(*BoardKey));
+		TCHAR_TO_UTF8(*UserId), TCHAR_TO_UTF8(*SessionToken), TCHAR_TO_UTF8(*BoardKey), bCommunity);
 	if (!HttpClient || !Plan.bShouldSend)
 	{
 		LastErrorCode = Plan.ErrorCode.empty() ? FString(TEXT("SESSION_REQUIRED")) : FString(UTF8_TO_TCHAR(Plan.ErrorCode.c_str()));

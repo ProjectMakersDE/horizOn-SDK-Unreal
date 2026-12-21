@@ -33,5 +33,14 @@ FHorizonLeaderboardBoard FHorizonLeaderboardBoard::FromJson(const TSharedPtr<FJs
 		Board.Period = FHorizonLeaderboardBoardPeriod::FromJson(*PeriodObject);
 	}
 
+	if (!JsonObject->TryGetStringField(TEXT("scoreMode"), Board.ScoreMode) || Board.ScoreMode.IsEmpty())
+	{
+		Board.ScoreMode = TEXT("BEST");
+	}
+	const TSharedPtr<FJsonObject>* Previous = nullptr;
+	if (JsonObject->TryGetObjectField(TEXT("previousResult"), Previous) && Previous)
+	{
+		Board.PreviousResult = FHorizonLeaderboardPeriodResult::FromJson(*Previous);
+	}
 	return Board;
 }

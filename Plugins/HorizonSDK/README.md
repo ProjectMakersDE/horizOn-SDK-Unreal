@@ -128,6 +128,31 @@ values; `bMirrorToCloudSave` writes the state mirror to the cloud save.
 It logs evidence requests and uploads (set the board's evidence top N above 0 in the
 horizOn Dashboard to see one); `bUploadEvidenceManually` shows the `UploadEvidence` path.
 
+#### Validated contributions and community rewards
+
+`ListBoards` reports `ScoreMode` (default `BEST`) and `PreviousResult` (`bPresent` after settlement).
+On a weekly or monthly `SUM` board, bind the key at `StartRun` and submit only this run's score.
+Read `Contribution` for the credited amount and `BestScore` for the updated period total.
+When `ObjectChange.bPresent` is true, the result also reports `Amount`, `Value`, `Revision` and
+`bReached`. A standalone validated action can update a shared number without a board.
+If the response is lost, retry the same ticket with identical input before expiry. A receipt
+with `bReplayed` confirms the original credit. Refresh balances instead of adding it again.
+
+In the following period enable **Community** on both **Get Leaderboard Reward** and
+**Claim Leaderboard Reward** for the separate contributor bonus. A rank is optional.
+In C++, pass `true` after the callback. The default still selects the rank reward.
+
+```cpp
+// OnStatus and OnClaim are the usual leaderboard completion delegates.
+Horizon->Leaderboard->GetReward(TEXT("weekly"), OnStatus, true);
+// In the status callback, only when successful and Available:
+Horizon->Leaderboard->ClaimReward(TEXT("weekly"), OnClaim, true);
+```
+
+Retry the original hit after `SETTLEMENT_PENDING` or `PERIOD_CONFLICT` (409).
+The server ends the run on `CONTRIBUTION_LIMIT`, `INVALID_CONTRIBUTION`, `OBJECT_LIMIT_REACHED`,
+`INVALID_OBJECT_TARGET` or `SCORE_BOUND_REQUIRED` (422).
+
 ## Documentation
 
 See [Docs/QUICKSTART.md](Docs/QUICKSTART.md) for a 5-minute setup guide and

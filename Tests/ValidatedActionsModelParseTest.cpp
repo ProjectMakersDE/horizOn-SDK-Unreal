@@ -240,6 +240,22 @@ int main()
 {
 	// An older server omits `sus`: false. The other fields still parse.
 	const FHorizonValidatedSubmitResult Old = FHorizonValidatedSubmitResult::FromJson(AcceptedResponse());
+	Require(!Old.bReplayed && !Old.ObjectChange.bPresent && Old.Contribution == 0, "legacy submit");
+	auto Replay = AcceptedResponse();
+	auto Change = std::make_shared<FJsonObject>();
+	Change->Values["amount"] = Num(40);
+	Change->Values["value"] = Num(0);
+	Change->Values["revision"] = Num(9007199254740991.0);
+	Change->Values["reached"] = Bool(true);
+	Replay->Values["objectChange"] = Obj(Change);
+	Replay->Values["contribution"] = Num(40);
+	Replay->Values["replayed"] = Bool(true);
+	const auto Hit = FHorizonValidatedSubmitResult::FromJson(Replay);
+	Require(Hit.bReplayed && Hit.Contribution == 40 && Hit.BestScore == 21000 && Hit.ObjectChange.bPresent
+		&& Hit.ObjectChange.Amount == 40 && Hit.ObjectChange.Value == 0 && Hit.ObjectChange.bReached
+		&& Hit.ObjectChange.Revision == 9007199254740991LL, "limited final contribution replay");
+	Replay->Values["objectChange"] = Null();
+	Require(!FHorizonValidatedSubmitResult::FromJson(Replay).ObjectChange.bPresent, "no shared object");
 	Require(Old.bAccepted && Old.RunId == "run-911" && Old.Rank == 17 && Old.BestScore == 21000, "submit result fields");
 	Require(!Old.bSus, "a missing sus must read as false");
 	Require(!Old.Evidence.bRequired && Old.State.IsEmpty(), "null state and evidence must be empty");
