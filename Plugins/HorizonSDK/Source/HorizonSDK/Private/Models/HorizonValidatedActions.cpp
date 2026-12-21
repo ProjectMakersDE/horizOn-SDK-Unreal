@@ -194,6 +194,17 @@ FHorizonValidatedSubmitResult FHorizonValidatedSubmitResult::FromJson(const TSha
 	Result.LeaderboardKey = ReadValidatedString(JsonObject, TEXT("leaderboardKey"));
 	Result.Score = ReadValidatedInt64(JsonObject, TEXT("score"));
 	Result.BestScore = ReadValidatedInt64(JsonObject, TEXT("bestScore"));
+	Result.Contribution = ReadValidatedInt64(JsonObject, TEXT("contribution"));
+	Result.bReplayed = ReadValidatedBool(JsonObject, TEXT("replayed"));
+	const TSharedPtr<FJsonObject> Change = ReadValidatedObject(JsonObject, TEXT("objectChange"));
+	if (Change.IsValid())
+	{
+		Result.ObjectChange.Amount = ReadValidatedInt64(Change, TEXT("amount"));
+		Result.ObjectChange.Value = ReadValidatedInt64(Change, TEXT("value"));
+		Result.ObjectChange.Revision = ReadValidatedInt64(Change, TEXT("revision"));
+		Result.ObjectChange.bReached = ReadValidatedBool(Change, TEXT("reached"));
+		Result.ObjectChange.bPresent = Result.ObjectChange.Amount > 0 && Result.ObjectChange.Revision > 0;
+	}
 	// The contract names the field isNewHighScore; accept newHighScore too (Jackson bean naming).
 	Result.bIsNewHighScore = ReadValidatedBool(JsonObject, TEXT("isNewHighScore"))
 		|| ReadValidatedBool(JsonObject, TEXT("newHighScore"));

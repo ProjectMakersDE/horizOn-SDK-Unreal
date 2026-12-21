@@ -233,9 +233,10 @@ void UHorizonAsync_LeaderboardListBoards::HandleResult(bool bSuccess, const TArr
 // GetReward (TASK-1168)
 // ============================================================
 
-UHorizonAsync_LeaderboardGetReward* UHorizonAsync_LeaderboardGetReward::GetReward(const UObject* WorldContextObject, const FString& BoardKey)
+UHorizonAsync_LeaderboardGetReward* UHorizonAsync_LeaderboardGetReward::GetReward(const UObject* WorldContextObject, const FString& BoardKey, bool bCommunity)
 {
 	UHorizonAsync_LeaderboardGetReward* Action = NewObject<UHorizonAsync_LeaderboardGetReward>();
+	Action->bCommunityReward = bCommunity;
 	Action->WorldContext = WorldContextObject;
 	Action->BoardKeyStr = BoardKey;
 	Action->RegisterWithGameInstance(WorldContextObject);
@@ -253,7 +254,7 @@ void UHorizonAsync_LeaderboardGetReward::Activate()
 	}
 
 	Subsystem->Leaderboard->GetReward(BoardKeyStr,
-		FOnLeaderboardRewardComplete::CreateUObject(this, &UHorizonAsync_LeaderboardGetReward::HandleResult));
+		FOnLeaderboardRewardComplete::CreateUObject(this, &UHorizonAsync_LeaderboardGetReward::HandleResult), bCommunityReward);
 }
 
 void UHorizonAsync_LeaderboardGetReward::HandleResult(bool bSuccess, const FHorizonLeaderboardRewardStatus& Reward, const FString& ErrorCode, const FString& ErrorMessage)
@@ -273,9 +274,10 @@ void UHorizonAsync_LeaderboardGetReward::HandleResult(bool bSuccess, const FHori
 // ClaimReward (TASK-1168)
 // ============================================================
 
-UHorizonAsync_LeaderboardClaimReward* UHorizonAsync_LeaderboardClaimReward::ClaimReward(const UObject* WorldContextObject, const FString& BoardKey)
+UHorizonAsync_LeaderboardClaimReward* UHorizonAsync_LeaderboardClaimReward::ClaimReward(const UObject* WorldContextObject, const FString& BoardKey, bool bCommunity)
 {
 	UHorizonAsync_LeaderboardClaimReward* Action = NewObject<UHorizonAsync_LeaderboardClaimReward>();
+	Action->bCommunityReward = bCommunity;
 	Action->WorldContext = WorldContextObject;
 	Action->BoardKeyStr = BoardKey;
 	Action->RegisterWithGameInstance(WorldContextObject);
@@ -293,7 +295,7 @@ void UHorizonAsync_LeaderboardClaimReward::Activate()
 	}
 
 	Subsystem->Leaderboard->ClaimReward(BoardKeyStr,
-		FOnLeaderboardRewardClaimComplete::CreateUObject(this, &UHorizonAsync_LeaderboardClaimReward::HandleResult));
+		FOnLeaderboardRewardClaimComplete::CreateUObject(this, &UHorizonAsync_LeaderboardClaimReward::HandleResult), bCommunityReward);
 }
 
 void UHorizonAsync_LeaderboardClaimReward::HandleResult(bool bSuccess, const FHorizonLeaderboardRewardClaim& Claim, const FString& ErrorCode, const FString& ErrorMessage)

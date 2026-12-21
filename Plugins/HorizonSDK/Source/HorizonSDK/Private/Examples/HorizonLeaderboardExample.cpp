@@ -49,10 +49,11 @@ void AHorizonLeaderboardExample::HandleConnected()
 
 	UHorizonLeaderboardManager* Leaderboard = Horizon->Leaderboard;
 	const FString BoardKey = PeriodBoardKey.TrimStartAndEnd();
+	const bool bCommunity = bCommunityReward;
 
 	// Score submission requires a signed-in user, so sign up anonymously first.
 	Horizon->Auth->SignUpAnonymous(TEXT("ExamplePlayer"), FOnAuthComplete::CreateLambda(
-		[Leaderboard, BoardKey](bool bAuthSuccess)
+		[Leaderboard, BoardKey, bCommunity](bool bAuthSuccess)
 		{
 			if (!bAuthSuccess)
 			{
@@ -61,7 +62,7 @@ void AHorizonLeaderboardExample::HandleConnected()
 			}
 
 			Leaderboard->SubmitScore(42000, FOnRequestComplete::CreateLambda(
-				[Leaderboard, BoardKey](bool bSubmitSuccess, const FString& ErrorMessage)
+				[Leaderboard, BoardKey, bCommunity](bool bSubmitSuccess, const FString& ErrorMessage)
 				{
 					if (!bSubmitSuccess)
 					{
@@ -72,7 +73,7 @@ void AHorizonLeaderboardExample::HandleConnected()
 					UE_LOG(LogTemp, Log, TEXT("[LeaderboardExample] Score submitted. Fetching top 5..."));
 
 					Leaderboard->GetTop(5, false, FOnLeaderboardEntriesComplete::CreateLambda(
-						[Leaderboard, BoardKey](bool bTopSuccess, const TArray<FHorizonLeaderboardEntry>& Entries)
+						[Leaderboard, BoardKey, bCommunity](bool bTopSuccess, const TArray<FHorizonLeaderboardEntry>& Entries)
 						{
 							if (!bTopSuccess)
 							{
@@ -89,18 +90,18 @@ void AHorizonLeaderboardExample::HandleConnected()
 
 							if (!BoardKey.IsEmpty())
 							{
-								RunPeriodFlow(Leaderboard, BoardKey);
+								RunPeriodFlow(Leaderboard, BoardKey, bCommunity);
 							}
 						}));
 				}));
 		}));
 }
 
-void AHorizonLeaderboardExample::RunPeriodFlow(UHorizonLeaderboardManager* Leaderboard, const FString& BoardKey)
+void AHorizonLeaderboardExample::RunPeriodFlow(UHorizonLeaderboardManager* Leaderboard, const FString& BoardKey, bool bCommunity)
 {
 	// Previous period: 404 NO_PREVIOUS_PERIOD until the board's first period has ended.
 	Leaderboard->GetTopForPeriod(BoardKey, EHorizonLeaderboardPeriod::Previous, 3, false, FOnLeaderboardPeriodEntriesComplete::CreateLambda(
-		[Leaderboard, BoardKey](bool bSuccess, const TArray<FHorizonLeaderboardEntry>& Entries, const FHorizonLeaderboardPeriodWindow& Period, const FString& ErrorCode)
+		[Leaderboard, BoardKey, bCommunity](bool bSuccess, const TArray<FHorizonLeaderboardEntry>& Entries, const FHorizonLeaderboardPeriodWindow& Period, const FString& ErrorCode)
 		{
 			if (bSuccess)
 			{
@@ -113,14 +114,14 @@ void AHorizonLeaderboardExample::RunPeriodFlow(UHorizonLeaderboardManager* Leade
 			}
 
 			Leaderboard->GetReward(BoardKey, FOnLeaderboardRewardComplete::CreateLambda(
-				[Leaderboard, BoardKey](bool bRewardSuccess, const FHorizonLeaderboardRewardStatus& Reward, const FString& RewardCode, const FString&)
+				[Leaderboard, BoardKey, bCommunity](bool bRewardSuccess, const FHorizonLeaderboardRewardStatus& Reward, const FString& RewardCode, const FString&)
 				{
 					if (!bRewardSuccess)
 					{
 						UE_LOG(LogTemp, Error, TEXT("[LeaderboardExample] FAILED to read the reward: %s"), *RewardCode);
 						return;
 					}
-					UE_LOG(LogTemp, Log, TEXT("[LeaderboardExample] Reward %s, rank %lld"), *Reward.StatusName, Reward.Rank);
+					UE_LOG(LogTemp, Log, TEXT("[LeaderboardExample] %s reward %s"), bCommunity ? TEXT("Community") : TEXT("Rank"), *Reward.StatusName);
 					if (Reward.Status != EHorizonLeaderboardRewardState::Available)
 					{
 						return;
@@ -142,7 +143,7 @@ void AHorizonLeaderboardExample::RunPeriodFlow(UHorizonLeaderboardManager* Leade
 								UE_LOG(LogTemp, Log, TEXT("[LeaderboardExample] %s %s +%lld"),
 									Claim.bAlreadyClaimed ? TEXT("Already claimed") : TEXT("Claimed"), *Value.Key, Value.Amount);
 							}
-						}));
-				}));
+						}), bCommunity);
+				}), bCommunity);
 		}));
 }

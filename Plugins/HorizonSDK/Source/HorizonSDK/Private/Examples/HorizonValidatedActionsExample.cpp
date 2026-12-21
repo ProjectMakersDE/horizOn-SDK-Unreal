@@ -189,6 +189,17 @@ void AHorizonValidatedActionsExample::StartAndSubmitRun()
 						UE_LOG(LogTemp, Log, TEXT("[ValidatedActionsExample] SUCCESS: best %lld, rank %lld, measured %lld s, sus %s"),
 							Result.BestScore, Result.Rank, Result.DurationSeconds, Result.bSus ? TEXT("true") : TEXT("false"));
 
+						if (Result.Contribution > 0)
+						{
+							UE_LOG(LogTemp, Log, TEXT("[ValidatedActionsExample] Credited %lld, replay %s"),
+								Result.Contribution, Result.bReplayed ? TEXT("yes") : TEXT("no"));
+						}
+						if (Result.ObjectChange.bPresent)
+						{
+							UE_LOG(LogTemp, Log, TEXT("[ValidatedActionsExample] Shared value %lld at revision %lld"),
+								Result.ObjectChange.Value, Result.ObjectChange.Revision);
+						}
+
 						if (Result.bSus)
 						{
 							// The run counts, but it crossed a soft threshold of the rules. The server keeps it

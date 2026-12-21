@@ -174,6 +174,14 @@ int main()
 	Require(BuildLeaderboardRewardClaimPlan("user-720", "session-token-720", " ").ErrorCode == LeaderboardCodeBoardKeyRequired,
 		"claim needs a board key");
 
+	const auto Bonus = BuildLeaderboardRewardStatusPlan("user-720", "session-token-720", " weekly ", true);
+	const auto BonusClaim = BuildLeaderboardRewardClaimPlan("user-720", "session-token-720", "weekly", true);
+	Require(Bonus.bShouldSend && BonusClaim.bShouldSend && BonusClaim.BodyJson == ClaimPlan.BodyJson, "same player only");
+	Require(!BuildLeaderboardRewardStatusPlan("user-720", "", "weekly", true).bShouldSend
+		&& !BuildLeaderboardRewardClaimPlan("user-720", "", "weekly", true).bShouldSend, "bonus still requires a session");
+	Require(BuildLeaderboardRewardStatusPlan("a&b", "session", "a/b", true).Endpoint ==
+		"/api/v1/app/leaderboards/a%2Fb/reward?userId=a%26b&community=true", "bonus query escapes both ids");
+
 	// ---- TASK-1168: claim error codes ---------------------------------------------------------
 	Require(IsRewardClaimRetryable(LeaderboardCodeRewardConflict), "REWARD_CONFLICT may be sent again");
 	Require(IsRewardClaimRetryable("RATE_LIMITED"), "429 after the client's retries may be sent again");
@@ -220,10 +228,16 @@ int main()
 		{"POST /api/v1/app/leaderboards/weekly/reward/claim HTTP/1.1",
 			{"Authorization: Bearer session-token-720", "{\"userId\":\"user-720\"}"}, {"rank", "amount"},
 			HttpResponse("200 OK", "{\"alreadyClaimed\":true}")},
+		{"GET /api/v1/app/leaderboards/weekly/reward?userId=user-720&community=true HTTP/1.1",
+			{"Authorization: Bearer session-token-720"}, {},
+			HttpResponse("200 OK", "{\"status\":\"AVAILABLE\"}")},
+		{"POST /api/v1/app/leaderboards/weekly/reward/claim?community=true HTTP/1.1",
+			{"Authorization: Bearer session-token-720", "{\"userId\":\"user-720\"}"}, {"rank", "amount"},
+			HttpResponse("200 OK", "{\"alreadyClaimed\":false}")},
 	};
 	const std::vector<std::string> Requests = {
 		SubmitRequest, BuildRawRequest(CurrentTop), BuildRawRequest(PreviousTop), BuildRawRequest(RewardPlan),
-		BuildRawRequest(ClaimPlan), BuildRawRequest(ClaimPlan)};
+		BuildRawRequest(ClaimPlan), BuildRawRequest(ClaimPlan), BuildRawRequest(Bonus), BuildRawRequest(BonusClaim)};
 
 	std::atomic<bool> Ready = false;
 	std::exception_ptr ServerFailure;

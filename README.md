@@ -275,6 +275,31 @@ Scores** have an advanced `Period` pin. A validated run whose period standings a
 final is rejected with `PERIOD_CLOSED` (409): nothing is written, drop the run with
 `DiscardRun`.
 
+#### Validated contributions and community rewards
+
+`ListBoards` reports `ScoreMode` (default `BEST`) and `PreviousResult` (`bPresent` after settlement).
+On a weekly or monthly `SUM` board, bind the key at `StartRun` and submit only this run's score.
+Read `Contribution` for the credited amount and `BestScore` for the updated period total.
+When `ObjectChange.bPresent` is true, the result also reports `Amount`, `Value`, `Revision` and
+`bReached`. A standalone validated action can update a shared number without a board.
+If the response is lost, retry the same ticket with identical input before expiry. A receipt
+with `bReplayed` confirms the original credit. Refresh balances instead of adding it again.
+
+In the following period enable **Community** on both **Get Leaderboard Reward** and
+**Claim Leaderboard Reward** for the separate contributor bonus. A rank is optional.
+In C++, pass `true` after the callback. The default still selects the rank reward.
+
+```cpp
+// OnStatus and OnClaim are the usual leaderboard completion delegates.
+Horizon->Leaderboard->GetReward(TEXT("weekly"), OnStatus, true);
+// In the status callback, only when successful and Available:
+Horizon->Leaderboard->ClaimReward(TEXT("weekly"), OnClaim, true);
+```
+
+Retry the original hit after `SETTLEMENT_PENDING` or `PERIOD_CONFLICT` (409).
+The server ends the run on `CONTRIBUTION_LIMIT`, `INVALID_CONTRIBUTION`, `OBJECT_LIMIT_REACHED`,
+`INVALID_OBJECT_TARGET` or `SCORE_BOUND_REQUIRED` (422).
+
 ### Cloud Saves
 
 Sign in first. All save/load requests carry the player session. Binary loads POST a JSON `userId` body with `Accept: application/octet-stream`. HTTP 204 completes with `false` and empty bytes when no save exists.
@@ -549,7 +574,7 @@ const FString Hash = UHorizonValidatedActionsManager::ComputeInputLogHash(InputL
 Horizon->ValidatedActions->SubmitValidatedWithHash(18250, Hash, TEXT("wave_10"), TEXT("weekly"), {}, OnComplete);
 ```
 
-- `SubmitValidated` parameters: `Score` (ignored by the server for a run without board),
+- `SubmitValidated` parameters: `Score` (this run only, including score-based effects without a board),
   `InputLog`, `Stage` (for stage rules, empty when none), `LeaderboardKey` (empty uses the
   ticket's board), `Earned` (`TArray<FHorizonEarnedValue>`, see
   [Server-owned state](#server-owned-state); leave it empty unless the rules define values).

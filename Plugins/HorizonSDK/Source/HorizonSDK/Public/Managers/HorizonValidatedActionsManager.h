@@ -151,7 +151,7 @@ public:
 	/**
 	 * Submit the current run: hashes InputLog (SHA-256) and sends
 	 * POST /api/v1/app/validated-actions/submit with the current run's ticket.
-	 * @param Score          Score of the run; ignored by the server for a run without board.
+	 * @param Score          Per-run score, also used for score-based object changes without a board.
 	 * @param InputLog       Raw input log bytes of the run (Part 3 uploads the same bytes as evidence).
 	 * @param Stage          Stage key for stage rules; empty when none.
 	 * @param LeaderboardKey Target board; empty uses the ticket's board.
