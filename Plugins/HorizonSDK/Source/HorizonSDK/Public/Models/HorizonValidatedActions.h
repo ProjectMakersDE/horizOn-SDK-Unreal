@@ -266,6 +266,28 @@ struct HORIZONSDK_API FHorizonEvidenceUploadResult
 	static FHorizonEvidenceUploadResult FromJson(const TSharedPtr<FJsonObject>& JsonObject);
 };
 
+/** Server-applied change to the protected number of a project object. */
+USTRUCT(BlueprintType)
+struct HORIZONSDK_API FHorizonValidatedObjectChange
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|ValidatedActions")
+	bool bPresent = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|ValidatedActions")
+	int64 Amount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|ValidatedActions")
+	int64 Value = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|ValidatedActions")
+	int64 Revision = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|ValidatedActions")
+	bool bReached = false;
+};
+
 /** Result of an accepted validated run. */
 USTRUCT(BlueprintType)
 struct HORIZONSDK_API FHorizonValidatedSubmitResult
@@ -283,7 +305,7 @@ struct HORIZONSDK_API FHorizonValidatedSubmitResult
 	UPROPERTY(BlueprintReadOnly, Category = "horizOn|ValidatedActions")
 	FString LeaderboardKey;
 
-	/** Submitted score (0 for a run without board). */
+	/** Submitted score, also available for standalone object effects. */
 	UPROPERTY(BlueprintReadOnly, Category = "horizOn|ValidatedActions")
 	int64 Score = 0;
 
@@ -321,6 +343,16 @@ struct HORIZONSDK_API FHorizonValidatedSubmitResult
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "horizOn|ValidatedActions")
 	bool bSus = false;
+
+	/** Effective contribution after any server-side limit. BestScore holds the period total on SUM boards. */
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|ValidatedActions")
+	int64 Contribution = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|ValidatedActions")
+	FHorizonValidatedObjectChange ObjectChange;
+
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|ValidatedActions")
+	bool bReplayed = false;
 
 	/** True when the run wrote to a leaderboard. */
 	bool HasLeaderboard() const { return !LeaderboardKey.IsEmpty(); }

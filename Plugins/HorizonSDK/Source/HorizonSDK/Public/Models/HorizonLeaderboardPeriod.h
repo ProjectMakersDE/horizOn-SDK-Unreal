@@ -197,3 +197,48 @@ struct HORIZONSDK_API FHorizonLeaderboardRewardStatus
 	 */
 	static bool TryFromClaimJson(const TSharedPtr<FJsonObject>& JsonObject, FHorizonLeaderboardRewardStatus& OutReward, bool& bOutAlreadyClaimed);
 };
+
+/** Settlement of the previous contribution period. A zero next value can be intentional. */
+USTRUCT(BlueprintType)
+struct HORIZONSDK_API FHorizonLeaderboardPeriodResult
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Leaderboard")
+	bool bPresent = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Leaderboard")
+	int64 StartValue = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Leaderboard")
+	int64 Total = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Leaderboard")
+	int64 Participants = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Leaderboard")
+	double Average = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Leaderboard")
+	int64 Highest = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Leaderboard")
+	int64 DurationSeconds = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Leaderboard")
+	FString GoalAt;
+
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Leaderboard")
+	int64 ElapsedSeconds = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Leaderboard")
+	bool bHasNextValue = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Leaderboard")
+	int64 NextValue = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "horizOn|Leaderboard")
+	FString Error;
+
+	static FHorizonLeaderboardPeriodResult FromJson(const TSharedPtr<FJsonObject>& JsonObject);
+};

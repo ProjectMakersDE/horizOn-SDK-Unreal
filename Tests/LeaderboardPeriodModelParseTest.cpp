@@ -271,6 +271,18 @@ int main()
 			{"tieRule", Str("SHARED_RANK")}}))}});
 	const FHorizonLeaderboardBoard Board = FHorizonLeaderboardBoard::FromJson(BoardJson);
 	const FHorizonLeaderboardBoardPeriod& Period = Board.Period;
+	Require(Board.ScoreMode == "BEST" && !Board.PreviousResult.bPresent, "old board defaults");
+	const auto Sum = FHorizonLeaderboardBoard::FromJson(Object({{"scoreMode", Str("SUM")},
+		{"previousResult", Obj(Object({{"startValue", Num(501)}, {"participants", Num(2)}, {"total", Num(501)},
+			{"average", Num(250.5)}, {"highest", Num(300)}, {"durationSeconds", Num(604800)},
+			{"goalAt", Str("2026-11-25T00:00:00Z")}, {"elapsedSeconds", Num(172800)}, {"nextValue", Num(0)}}))}}));
+	const auto& Settled = Sum.PreviousResult;
+	Require(Sum.ScoreMode == "SUM" && Settled.bPresent && Settled.Total == 501 && Settled.Participants == 2
+		&& Settled.Average == 250.5 && Settled.Highest == 300 && Settled.DurationSeconds == 604800
+		&& Settled.GoalAt == "2026-11-25T00:00:00Z" && Settled.ElapsedSeconds == 172800
+		&& Settled.bHasNextValue && Settled.NextValue == 0 && Settled.StartValue == 501, "settled SUM");
+	const auto Failed = FHorizonLeaderboardPeriodResult::FromJson(Object({{"error", Str("invalid")}}));
+	Require(Failed.Error == "invalid" && Failed.GoalAt.IsEmpty() && !Failed.bHasNextValue, "no next value");
 	Require(Board.Key == "weekly" && Board.ScoreCount == 12, "board fields still parse");
 	Require(Period.bPresent && Period.Type == "WEEKLY" && Period.Weekday == 1 && Period.Hour == 6, "schedule");
 	Require(Period.MonthDay == -1, "an absent monthDay reads -1 (0 means last day)");
@@ -293,6 +305,9 @@ int main()
 		{"period", Obj(Object({{"start", Str("2026-11-23T06:00:00Z")}, {"standingsFinal", Bool(true)}}))}}), Reward),
 		"available status parses");
 	Require(Reward.Status == EHorizonLeaderboardRewardState::Available && Reward.StatusName == "AVAILABLE", "available");
+	FHorizonLeaderboardRewardStatus Community;
+	Require(FHorizonLeaderboardRewardStatus::TryFromJson(Object({{"status", Str("AVAILABLE")}, {"values", Arr({GoldValue(25)})}}), Community)
+		&& Community.Rank == 0 && Community.Values[0].Amount == 25, "contributor outside the ranked list");
 	Require(Reward.Rank == 2 && Reward.Values.Num() == 1 && Reward.Values[0].Amount == 500, "rank and values");
 	Require(Reward.ClaimableUntil == "2026-12-07T06:00:00Z" && Reward.Period.bStandingsFinal, "claimable until and period");
 	Require(FHorizonLeaderboardRewardStatus::TryFromJson(Object({{"status", Str("PENDING")}, {"rank", Num(1)},

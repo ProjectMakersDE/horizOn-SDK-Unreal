@@ -63,6 +63,15 @@ namespace HorizonTransportContract
 	constexpr const char* ValidatedCodeRunRateLimited = "RUN_RATE_LIMITED";
 	constexpr const char* ValidatedCodeRunCapacityReached = "RUN_CAPACITY_REACHED";
 
+	/** PeriodConflict and SettlementPending allow a retry with the same ticket. */
+	constexpr const char* ValidatedCodeContributionLimit = "CONTRIBUTION_LIMIT";
+	constexpr const char* ValidatedCodeInvalidContribution = "INVALID_CONTRIBUTION";
+	constexpr const char* ValidatedCodeObjectLimitReached = "OBJECT_LIMIT_REACHED";
+	constexpr const char* ValidatedCodeInvalidObjectTarget = "INVALID_OBJECT_TARGET";
+	constexpr const char* ValidatedCodeScoreBoundRequired = "SCORE_BOUND_REQUIRED";
+	constexpr const char* ValidatedCodeSettlementPending = "SETTLEMENT_PENDING";
+	constexpr const char* ValidatedCodePeriodConflict = "PERIOD_CONFLICT";
+
 	/**
 	 * Part 2 codes of the submit (422, the ticket is consumed with status REJECTED): an
 	 * `earned` key the rules do not define (also when the rules define no values), a key

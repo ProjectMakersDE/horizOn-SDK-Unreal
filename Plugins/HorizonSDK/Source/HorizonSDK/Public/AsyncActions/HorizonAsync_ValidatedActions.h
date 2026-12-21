@@ -79,7 +79,7 @@ public:
 	FOnValidatedActionsAsyncFailure OnFailure;
 
 	/**
-	 * Submit the current run. Score is ignored by the server for a run without board.
+	 * Submit the current run. Send this run's contribution for SUM or a score-based object change.
 	 * Stage and LeaderboardKey may stay empty (empty key uses the ticket's board).
 	 * Earned: server-owned values the run earned (positive) or spent (negative); only keys the
 	 * rules of the API key define (else UNKNOWN_VALUE_KEY). On success Result.State holds the values after the run.

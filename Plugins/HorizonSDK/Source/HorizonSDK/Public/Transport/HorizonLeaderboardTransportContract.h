@@ -180,14 +180,9 @@ namespace HorizonTransportContract
 		return Plan;
 	}
 
-	/**
-	 * GET /leaderboards/{key}/reward?userId= with the player session: the reward of the
-	 * previous period. SESSION_REQUIRED without user or session, BOARD_KEY_REQUIRED without key.
-	 */
-	inline FLeaderboardRequestPlan BuildLeaderboardRewardStatusPlan(
-		const std::string& UserId,
-		const std::string& SessionToken,
-		const std::string& BoardKey)
+	/** Shared pre-checks and encoded path for both authenticated reward calls. */
+	inline FLeaderboardRequestPlan BuildLeaderboardRewardPlan(
+		const std::string& UserId, const std::string& SessionToken, const std::string& BoardKey)
 	{
 		if (UserId.empty() || SessionToken.empty())
 		{
@@ -200,8 +195,25 @@ namespace HorizonTransportContract
 		}
 		FLeaderboardRequestPlan Plan;
 		Plan.bShouldSend = true;
-		Plan.Endpoint = "/api/v1/app/leaderboards/" + EncodePathSegment(NormalizedBoardKey)
-			+ "/reward?userId=" + EncodePathSegment(UserId);
+		Plan.Endpoint = "/api/v1/app/leaderboards/" + EncodePathSegment(NormalizedBoardKey) + "/reward";
+		return Plan;
+	}
+
+	/**
+	 * GET /leaderboards/{key}/reward?userId= with the player session: the reward of the
+	 * previous period. SESSION_REQUIRED without user or session, BOARD_KEY_REQUIRED without key.
+	 */
+	inline FLeaderboardRequestPlan BuildLeaderboardRewardStatusPlan(
+		const std::string& UserId,
+		const std::string& SessionToken,
+		const std::string& BoardKey,
+		bool bCommunity = false)
+	{
+		FLeaderboardRequestPlan Plan = BuildLeaderboardRewardPlan(UserId, SessionToken, BoardKey);
+		if (Plan.bShouldSend)
+		{
+			Plan.Endpoint += "?userId=" + EncodePathSegment(UserId) + (bCommunity ? "&community=true" : "");
+		}
 		return Plan;
 	}
 
@@ -213,15 +225,16 @@ namespace HorizonTransportContract
 	inline FLeaderboardRequestPlan BuildLeaderboardRewardClaimPlan(
 		const std::string& UserId,
 		const std::string& SessionToken,
-		const std::string& BoardKey)
+		const std::string& BoardKey,
+		bool bCommunity = false)
 	{
-		FLeaderboardRequestPlan Plan = BuildLeaderboardRewardStatusPlan(UserId, SessionToken, BoardKey);
+		FLeaderboardRequestPlan Plan = BuildLeaderboardRewardPlan(UserId, SessionToken, BoardKey);
 		if (!Plan.bShouldSend)
 		{
 			return Plan;
 		}
 		Plan.Verb = "POST";
-		Plan.Endpoint = "/api/v1/app/leaderboards/" + EncodePathSegment(Trim(BoardKey)) + "/reward/claim";
+		Plan.Endpoint += bCommunity ? "/claim?community=true" : "/claim";
 		Plan.BodyJson = "{\"userId\":\"" + EscapeJson(UserId) + "\"}";
 		return Plan;
 	}

@@ -157,3 +157,26 @@ bool FHorizonLeaderboardRewardStatus::TryFromClaimJson(const TSharedPtr<FJsonObj
 	JsonObject->TryGetBoolField(TEXT("alreadyClaimed"), bOutAlreadyClaimed);
 	return true;
 }
+
+FHorizonLeaderboardPeriodResult FHorizonLeaderboardPeriodResult::FromJson(const TSharedPtr<FJsonObject>& JsonObject)
+{
+	FHorizonLeaderboardPeriodResult Result;
+	if (!JsonObject.IsValid())
+	{
+		return Result;
+	}
+	Result.bPresent = true;
+	Result.StartValue = OptionalInteger(JsonObject, TEXT("startValue"), 0);
+	Result.Total = OptionalInteger(JsonObject, TEXT("total"), 0);
+	Result.Participants = OptionalInteger(JsonObject, TEXT("participants"), 0);
+	JsonObject->TryGetNumberField(TEXT("average"), Result.Average);
+	Result.Highest = OptionalInteger(JsonObject, TEXT("highest"), 0);
+	Result.DurationSeconds = OptionalInteger(JsonObject, TEXT("durationSeconds"), 0);
+	Result.GoalAt = OptionalString(JsonObject, TEXT("goalAt"));
+	Result.ElapsedSeconds = OptionalInteger(JsonObject, TEXT("elapsedSeconds"), 0);
+	double Next = 0.0;
+	Result.bHasNextValue = JsonObject->TryGetNumberField(TEXT("nextValue"), Next);
+	Result.NextValue = static_cast<int64>(Next);
+	Result.Error = OptionalString(JsonObject, TEXT("error"));
+	return Result;
+}

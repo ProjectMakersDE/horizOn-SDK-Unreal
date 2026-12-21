@@ -137,6 +137,13 @@ int main()
 	Require(!ShouldClearRunAfterSubmit(401, "SESSION_REQUIRED"), "401 must keep the run");
 	Require(!ShouldClearRunAfterSubmit(403, "SESSION_FORBIDDEN"), "other 403 must keep the run");
 	Require(!ShouldClearRunAfterSubmit(404, "PLAYER_NOT_FOUND"), "404 must keep the run");
+	Require(!ShouldClearRunAfterSubmit(409, ValidatedCodePeriodConflict)
+		&& !ShouldClearRunAfterSubmit(409, ValidatedCodeSettlementPending), "retry the original contribution");
+	Require(ShouldClearRunAfterSubmit(422, ValidatedCodeContributionLimit)
+		&& ShouldClearRunAfterSubmit(422, ValidatedCodeInvalidContribution)
+		&& ShouldClearRunAfterSubmit(422, ValidatedCodeInvalidObjectTarget)
+		&& ShouldClearRunAfterSubmit(422, ValidatedCodeScoreBoundRequired)
+		&& ShouldClearRunAfterSubmit(422, ValidatedCodeObjectLimitReached), "final contribution errors clear the ticket");
 	Require(ShouldClearRunAfterSubmit(422, "TICKET_INVALID"), "TICKET_INVALID must clear the current run");
 	Require(ShouldClearRunAfterSubmit(422, "TICKET_FOREIGN"), "TICKET_FOREIGN must clear the current run");
 	Require(ShouldClearRunAfterSubmit(422, "TICKET_CONSUMED"), "TICKET_CONSUMED must clear the current run");

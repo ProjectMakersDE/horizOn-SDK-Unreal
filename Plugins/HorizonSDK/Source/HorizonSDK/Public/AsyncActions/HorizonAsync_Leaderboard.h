@@ -203,15 +203,16 @@ public:
 	UPROPERTY(BlueprintAssignable)
 	FOnLeaderboardCodedFailure OnFailure;
 
-	/** Status NONE, PENDING (FinalAt), AVAILABLE (ClaimableUntil) or CLAIMED (ClaimedAt), with rank and values. */
+	/** Status NONE, PENDING (FinalAt), AVAILABLE (ClaimableUntil) or CLAIMED (ClaimedAt), with rank and values. Enable Community for the independent contributor bonus. */
 	UFUNCTION(BlueprintCallable, meta = (BlueprintInternalUseOnly = "true", WorldContext = "WorldContextObject", DisplayName = "Get Leaderboard Reward"), Category = "horizOn|Leaderboard")
-	static UHorizonAsync_LeaderboardGetReward* GetReward(const UObject* WorldContextObject, const FString& BoardKey);
+	static UHorizonAsync_LeaderboardGetReward* GetReward(const UObject* WorldContextObject, const FString& BoardKey, bool bCommunity = false);
 
 	virtual void Activate() override;
 
 private:
 	TWeakObjectPtr<const UObject> WorldContext;
 	FString BoardKeyStr;
+	bool bCommunityReward = false;
 
 	void HandleResult(bool bSuccess, const FHorizonLeaderboardRewardStatus& Reward, const FString& ErrorCode, const FString& ErrorMessage);
 };
@@ -234,18 +235,19 @@ public:
 	FOnLeaderboardCodedFailure OnFailure;
 
 	/**
-	 * Claims the reward; the server decides rank and amounts. bAlreadyClaimed on the result
+	 * Enable Community to claim the contributor bonus. The server decides amounts. bAlreadyClaimed on the result
 	 * means an earlier claim credited it. OnFailure codes: NO_REWARD, REWARD_NOT_FINAL,
 	 * REWARD_CONFLICT (send again), RATE_LIMITED, SESSION_REQUIRED, BOARD_KEY_REQUIRED.
 	 */
 	UFUNCTION(BlueprintCallable, meta = (BlueprintInternalUseOnly = "true", WorldContext = "WorldContextObject", DisplayName = "Claim Leaderboard Reward"), Category = "horizOn|Leaderboard")
-	static UHorizonAsync_LeaderboardClaimReward* ClaimReward(const UObject* WorldContextObject, const FString& BoardKey);
+	static UHorizonAsync_LeaderboardClaimReward* ClaimReward(const UObject* WorldContextObject, const FString& BoardKey, bool bCommunity = false);
 
 	virtual void Activate() override;
 
 private:
 	TWeakObjectPtr<const UObject> WorldContext;
 	FString BoardKeyStr;
+	bool bCommunityReward = false;
 
 	void HandleResult(bool bSuccess, const FHorizonLeaderboardRewardClaim& Claim, const FString& ErrorCode, const FString& ErrorMessage);
 };

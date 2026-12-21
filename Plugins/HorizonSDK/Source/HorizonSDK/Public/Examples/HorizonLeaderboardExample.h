@@ -36,6 +36,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "horizOn|Example")
 	FString PeriodBoardKey;
 
+	/** Select the contributor bonus instead of the rank reward. */
+	UPROPERTY(EditAnywhere, Category = "horizOn|Example")
+	bool bCommunityReward = false;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -49,5 +53,5 @@ private:
 	void HandleConnectionFailed(const FString& ErrorMessage);
 
 	/** Previous period top 3, then the reward of that period (claimed when AVAILABLE). */
-	static void RunPeriodFlow(class UHorizonLeaderboardManager* Leaderboard, const FString& BoardKey);
+	static void RunPeriodFlow(class UHorizonLeaderboardManager* Leaderboard, const FString& BoardKey, bool bCommunity);
 };
